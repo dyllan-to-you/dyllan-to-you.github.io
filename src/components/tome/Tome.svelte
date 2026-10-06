@@ -6,23 +6,25 @@
 
   Renders in two modes based on viewport orientation:
     Landscape: two-page spread, rotateY around left edge. TOC on verso.
-    Portrait:  single-page full-screen, rotateX around top edge. TOC in drawer.
+    Portrait:  single page, rotateY around the left edge. TOC in drawer.
 
   Mental model: a stack of leaves. `flipped` is how many have been turned.
-  All navigation is goTo(target).
+  The statechart in src/lib/book.ts owns every change of state; inputs map
+  to its events through src/lib/gestures.ts and reach it via dispatch().
 
   Depth ordering: translateZ within a preserve-3d context. No z-index on
   leaves. Depth transitions with the flip for natural cascading.
 -->
 <script lang="ts">
-import { onDestroy, onMount } from "svelte";
+import { onDestroy, onMount, untrack } from "svelte";
+import { type BookEvent, type BookState, initialBook, position, step, turnDuration } from "../../lib/book";
 import {
-  type Animation,
   DEPTH,
   isFlippedFor as geomIsFlippedFor,
   transformFor as geomTransformFor,
   transitionFor as geomTransitionFor,
 } from "../../lib/geometry";
+import { dragIntent, keyIntent, wheelIntent } from "../../lib/gestures";
 import type { TomePage } from "../../lib/page";
 import {
   indexForPath as routeIndexForPath,
@@ -143,29 +145,34 @@ let DEPTH_UI = $derived((total + 2) * DEPTH);
 
 /* ═══════════════════════════════════════════════
      Engine state
-     (`Animation` type imported from src/lib/geometry.ts)
+     One BookState (src/lib/book.ts), changed only by dispatch(). The
+     names the template and geometry read are derived from it.
   ═══════════════════════════════════════════════ */
 
 let isPortrait = $state(false);
-let flipped = $state(0);
-let animation = $state<Animation | null>(null);
-let timer: ReturnType<typeof setTimeout> | undefined;
-// Focus timeout — distinct from `timer` (the flip-teardown timer). Tracked so
+// raw: BookState is an immutable value, replaced whole by every dispatch.
+let book = $state.raw<BookState>(initialBook);
+let flipped = $derived(book.flipped);
+let animation = $derived(book.turning);
+let tocOpen = $derived(book.contents);
+// Focus timeout — distinct from the turn-settle timer ($effect below). Tracked so
 // an interleaving nav can cancel a focus() aimed at a now-superseded target.
 let focusTimer: ReturnType<typeof setTimeout> | undefined;
-let tocOpen = $state(false);
 let wrapperEl = $state<HTMLElement | null>(null);
 let prefersReducedMotion = $state(false);
 
 /* ─── Derived ─── */
 
-let bookOpen = $derived(!isPortrait && flipped > 0 && flipped < total);
+let bookPosition = $derived(position(book, total));
+let bookOpen = $derived(!isPortrait && bookPosition === "open");
 let busy = $derived(animation !== null);
 
-let landscapeOffset = $derived.by(() => {
-  if (isPortrait) return "0px";
-  if (flipped === 0) return "-25%";
-  if (flipped >= total) return "25%";
+/* Closed books slide so the cover that faces you is centred. Landscape: half
+   a page either way. Portrait: the closed back cover is the last leaf's verso,
+   swung left of the hinge, so the whole book slides one page right. */
+let bookOffset = $derived.by(() => {
+  if (bookPosition === "closed-front") return isPortrait ? "0px" : "-25%";
+  if (bookPosition === "closed-back") return isPortrait ? "100%" : "25%";
   return "0px";
 });
 
@@ -174,8 +181,8 @@ let currentPageLabel = $derived.by(() => {
     const idx = Math.min(flipped, total - 1);
     return `Page ${flipped + 1} of ${total}: ${pages[idx]?.label ?? `Page ${flipped + 1}`}`;
   }
-  if (flipped >= total) return "Book closed (back)";
-  if (flipped === 0) return "Front Cover";
+  if (bookPosition === "closed-back") return "Book closed (back)";
+  if (bookPosition === "closed-front") return "Front Cover";
   return pages[flipped]?.label || `Page ${flipped}`;
 });
 
@@ -205,7 +212,7 @@ $effect(() => {
    face is facing the user. Everything else lives in DOM only as 3D-rotated
    geometry; mark inert so SR doesn't linearize the entire vault. */
 function isActiveLeaf(i: number): boolean {
-  if (flipped >= total) return i === total - 1; // back cover (verso of last leaf)
+  if (bookPosition === "closed-back") return i === total - 1; // back cover (verso of last leaf)
   if (i === flipped) return true; // current recto
   if (!isPortrait && i === flipped - 1) return true; // companion verso (TOC)
   return false;
@@ -223,9 +230,8 @@ $effect(() => {
   }
   if (previousPortrait === current) return;
   previousPortrait = current;
-  animation = null;
-  tocOpen = false;
-  clearTimeout(timer);
+  // untrack: dispatch reads `book`; this effect must follow orientation only.
+  untrack(() => dispatch({ type: "RESET" }));
 });
 
 /* ═══════════════════════════════════════════════
@@ -288,24 +294,26 @@ onMount(() => {
       - 'mount'    — initial sync from a typed/refreshed URL: same as popstate. */
 type NavSource = "user" | "popstate" | "mount";
 
-function goTo(target: number, { source = "user" }: { source?: NavSource } = {}) {
+/** The only way the book changes. The statechart decides what the event
+    means; when it starts a turn, the turn's effects run here. */
+function dispatch(event: BookEvent, { source = "user" }: { source?: NavSource } = {}) {
+  const prev = book;
+  const next = step(prev, event, total, timing.flipMs);
+  if (next === prev) return;
+  book = next;
+  if (next.turning && next.turning !== prev.turning) onTurn(next.flipped, source);
+}
+
+function goTo(target: number, opts: { source?: NavSource } = {}) {
+  dispatch({ type: "GOTO", to: target }, opts);
+}
+
+/** Effects of a turn that has just begun: URL, title, focus. */
+function onTurn(target: number, source: NavSource) {
   // Clear any pending focus from a prior nav first — if a second nav
   // interleaves, the earlier setTimeout(0) must not focus a superseded target.
   clearTimeout(focusTimer);
-
-  if (busy) return;
-  if (target === flipped || target < 0 || target > total) return;
   const focusContent = source === "user";
-
-  const forward = target > flipped;
-  const from = Math.min(flipped, target);
-  const to = Math.max(flipped, target) - 1;
-  const steps = to - from + 1;
-  const staggerMs = steps > 1 ? timing.flipMs * 0.35 : 0;
-
-  animation = { from, to, forward, startFlipped: flipped, staggerMs };
-  flipped = target;
-  tocOpen = false;
 
   // Sync URL — only user-intent navigation pushes history. mount/popstate
   // already reflect the URL, so pushing would loop or pollute the stack.
@@ -343,21 +351,23 @@ function goTo(target: number, { source = "user" }: { source?: NavSource } = {}) 
       }
     }, 0);
   }
-
-  clearTimeout(timer);
-  timer = setTimeout(
-    () => {
-      animation = null;
-    },
-    timing.flipMs + staggerMs + 50,
-  );
 }
+
+/* A turn settles itself: one timer per turn, cleared if the turn is dropped
+   (RESET) or the component unmounts. Keyed on `animation`, a $derived, so it
+   fires per turn rather than per state change. */
+$effect(() => {
+  const turning = animation;
+  if (!turning) return;
+  const t = setTimeout(() => dispatch({ type: "TURN_DONE" }), turnDuration(turning, timing.flipMs) + 50);
+  return () => clearTimeout(t);
+});
 
 function goForward() {
-  goTo(flipped + 1);
+  dispatch({ type: "NEXT" });
 }
 function goBack() {
-  goTo(flipped - 1);
+  dispatch({ type: "PREV" });
 }
 
 /** Cards in the tome can target tome pages by href (e.g., "/writings/<slug>").
@@ -419,7 +429,7 @@ function isFlippedFor(i: number): boolean {
 }
 
 function transformFor(i: number): string {
-  return geomTransformFor(i, flipped, animation, isPortrait, total);
+  return geomTransformFor(i, flipped, animation, total);
 }
 
 function transitionFor(i: number): string {
@@ -431,103 +441,62 @@ function transitionFor(i: number): string {
   ═══════════════════════════════════════════════ */
 
 function handleClick() {
-  if (busy) return;
-  if (flipped === 0) {
-    goTo(1);
-    return;
-  }
-  if (flipped >= total) {
-    goTo(total - 1);
-  }
+  dispatch({ type: "OPEN" });
 }
 
-let touchStart = { x: 0, y: 0 };
+/* Swipes, for touch and pen. A mouse drag selects text (mice have the edge
+   strips and dogears). `touch-action: pan-y` (CSS) leaves vertical panning to
+   the browser for reading; a horizontal swipe reaches us intact, and a
+   vertical pan the browser takes fires pointercancel. A swipe doesn't fire a
+   click afterwards, so it can't double up with a button under the finger. */
+let dragStart: { id: number; x: number; y: number } | null = null;
 
-function handleTouchStart(event) {
-  const t = event.touches[0];
-  if (!t) return;
-  touchStart = { x: t.clientX, y: t.clientY };
+function handlePointerDown(event: PointerEvent) {
+  if (event.pointerType === "mouse") return;
+  dragStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
 }
 
-function handleTouchEnd(event) {
-  const t = event.changedTouches[0];
-  if (!t) return;
-  const dx = t.clientX - touchStart.x;
-  const dy = t.clientY - touchStart.y;
-  const delta = isPortrait ? -dy : -dx;
-  const cross = isPortrait ? Math.abs(dx) : Math.abs(dy);
-  if (Math.abs(delta) < interaction.swipeThreshold) return;
-  if (cross > Math.abs(delta)) return;
-  delta > 0 ? goForward() : goBack();
+function handlePointerUp(event: PointerEvent) {
+  if (!dragStart || dragStart.id !== event.pointerId) return;
+  const intent = dragIntent(
+    event.clientX - dragStart.x,
+    event.clientY - dragStart.y,
+    interaction.swipeThreshold,
+  );
+  dragStart = null;
+  // A long-press selection dragged sideways is still a selection.
+  if (intent && !window.getSelection()?.toString()) dispatch(intent);
+}
+
+function handlePointerCancel() {
+  dragStart = null;
 }
 
 function handleKeydown(event: KeyboardEvent) {
-  // Escape closes the portrait TOC drawer (mouse equivalent: click-outside).
-  if (event.key === "Escape") {
-    if (isPortrait && tocOpen) {
-      tocOpen = false;
-      event.preventDefault();
-      return;
-    }
-  }
-  // Avoid hijacking arrow keys when focus is on a focusable inline element
-  // (e.g., a voice-collab span or in-text link) — let those receive their
-  // native handling. Tome navigation arrows only fire when focus is on the
-  // tome shell, body, or a tome-owned button.
   const activeEl = document.activeElement as HTMLElement | null;
   const tag = activeEl?.tagName;
-  if (tag === "A" || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-
-  // When focus is inside a scroll-area (a long-prose page, tabindex=0 for
-  // keyboard scrolling), the vertical keys belong to NATIVE scroll — the
-  // engine must not hijack them. Reserve only the horizontal arrows for flips
-  // there. Outside a scroll-area (shell/body/dogear), all arrows + space flip.
-  const inScrollArea = activeEl?.closest(".scroll-area") != null;
-
-  if (inScrollArea) {
-    // Let ArrowUp/ArrowDown/Space/PageUp/PageDown fall through to the browser's
-    // native scroll — no preventDefault, no flip.
-    if (event.key === "ArrowRight") {
-      event.preventDefault();
-      goForward();
-    } else if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      goBack();
-    }
-    return;
-  }
-
-  if (["ArrowRight", " ", "ArrowDown"].includes(event.key)) {
-    event.preventDefault();
-    goForward();
-  }
-  if (["ArrowLeft", "ArrowUp"].includes(event.key)) {
-    event.preventDefault();
-    goBack();
-  }
+  const intent = keyIntent(event.key, {
+    modified: event.altKey || event.ctrlKey || event.metaKey || event.shiftKey,
+    // When focus is inside a scroll-area (a long-prose page, tabindex=0 for
+    // keyboard scrolling), the vertical keys belong to NATIVE scroll.
+    inScrollArea: activeEl?.closest(".scroll-area") != null,
+    // A link or field keeps its native arrow handling.
+    onControl: tag === "A" || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT",
+    onButton: tag === "BUTTON",
+    contentsOpen: tocOpen,
+  });
+  if (!intent) return;
+  event.preventDefault();
+  dispatch(intent);
 }
 
-function handleWheel(event) {
+function handleWheel(event: WheelEvent) {
   // Axes are decoupled: vertical wheel scrolls page content, horizontal
-  // wheel turns the leaf. Never the twain — keeps trackpad inertia on a
-  // long read from accidentally flipping past the scroll boundary.
-  //
-  // Guard is deliberately conservative. Trackpad gestures during vertical
-  // scrolling often emit a small sideways deltaX; a naive |dx|>|dy| check
-  // misreads that jitter as horizontal intent and fires a flip mid-read.
-  // Require deltaX to be both substantial (above HORIZONTAL_MIN) and
-  // clearly dominant over deltaY (HORIZONTAL_RATIO × |dy|).
-  const HORIZONTAL_MIN = 10;
-  const HORIZONTAL_RATIO = 2;
-  const absX = Math.abs(event.deltaX);
-  const absY = Math.abs(event.deltaY);
-  if (absX < HORIZONTAL_MIN) return;
-  if (absX < absY * HORIZONTAL_RATIO) return;
-
+  // wheel turns the leaf (gestures.ts).
+  const intent = wheelIntent(event.deltaX, event.deltaY);
+  if (!intent) return;
   event.preventDefault();
-  if (busy) return;
-  if (event.deltaX > 0) goForward();
-  else if (event.deltaX < 0) goBack();
+  dispatch(intent);
 }
 
 /* Wheel must be non-passive so we can conditionally preventDefault
@@ -540,7 +509,6 @@ $effect(() => {
 });
 
 onDestroy(() => {
-  clearTimeout(timer);
   clearTimeout(focusTimer);
 });
 </script>
@@ -565,8 +533,9 @@ onDestroy(() => {
   <div
     class="wrapper"
     bind:this={wrapperEl}
-    ontouchstart={handleTouchStart}
-    ontouchend={handleTouchEnd}
+    onpointerdown={handlePointerDown}
+    onpointerup={handlePointerUp}
+    onpointercancel={handlePointerCancel}
     role="presentation"
   >
     <div
@@ -575,7 +544,7 @@ onDestroy(() => {
       style:height={isPortrait ? layout.portraitH : layout.landscapeH}
       style:perspective={isPortrait ? layout.portraitPerspective : layout.landscapePerspective}
       style:perspective-origin={isPortrait ? layout.portraitEye : layout.landscapeEye}
-      style:transform="translateX({landscapeOffset})"
+      style:transform="translateX({bookOffset})"
     >
       {#if !isPortrait}
         {#if bookOpen}
@@ -624,13 +593,22 @@ onDestroy(() => {
               <button class="edge-click edge-back" type="button" onclick={goBack} disabled={busy} tabindex="-1" aria-hidden="true"></button>
               <button class="edge-click edge-fwd" type="button" onclick={goForward} disabled={busy} tabindex="-1" aria-hidden="true"></button>
               <Dogear direction="forward" onclick={goForward} disabled={busy}/>
+              {#if isPortrait}
+                <!-- Single-page layout has no visible verso, so the back
+                     dogear rides the recto's top-left corner. -->
+                <Dogear direction="back" onclick={goBack} disabled={busy}/>
+              {/if}
             {/if}
           </div>
 
           <!-- Back face -->
           {#if isPortrait}
-            <div class="face back-x">
-              <div class="paper-back"></div>
+            <div class="face back-y">
+              {#if page.backFace === 'cover'}
+                <CoverPage variant="back"/>
+              {:else}
+                <div class="paper-back"></div>
+              {/if}
             </div>
           {:else}
             <div class="face back-y verso" class:shadow-left={leafFlipped}>
@@ -649,25 +627,25 @@ onDestroy(() => {
 
 
       <!-- Open/close affordance -->
-      {#if flipped === 0 || flipped >= total}
+      {#if bookPosition !== 'open'}
         <!-- Closed (front cover or back cover): click/Enter/Space to (re-)open.
              Native <button> handles Enter and Space; no manual key handler needed. -->
         <button
           class="click-zone"
           type="button"
-          style:transform="translateZ({DEPTH_UI}px)"
+          style:transform="translateX({isPortrait && bookPosition === 'closed-back' ? '-100%' : '0'}) translateZ({DEPTH_UI}px)"
           onclick={handleClick}
-          aria-label={flipped === 0 ? 'Open the book' : 'Re-open the book'}
+          aria-label={bookPosition === 'closed-front' ? 'Open the book' : 'Re-open the book'}
         ></button>
       {/if}
     </div>
 
 
-    <!-- Portrait: TOC handle sits on the peeking sliver above the book -->
+    <!-- Portrait: TOC handle is a tab on the book's top edge -->
     {#if isPortrait && flipped > 0}
       <button
         class="toc-handle"
-        onclick={() => { tocOpen = !tocOpen; }}
+        onclick={() => dispatch({ type: "TOGGLE_CONTENTS" })}
         aria-expanded={tocOpen}
         aria-controls="portrait-toc"
       >
@@ -683,7 +661,7 @@ onDestroy(() => {
         class="toc-drawer"
         class:open={tocOpen}
       >
-        <TocPage {tocEntries} {pageSections} activePage={flipped} onNavigate={goTo} onFlipBack={() => { tocOpen = false; }} onScrollToSection={scrollToSection}/>
+        <TocPage {tocEntries} {pageSections} activePage={flipped} onNavigate={goTo} onFlipBack={() => dispatch({ type: "CLOSE_CONTENTS" })} onScrollToSection={scrollToSection}/>
       </div>
     {/if}
 
@@ -727,6 +705,10 @@ onDestroy(() => {
     justify-content: flex-start;
   }
 
+  /* Vertical pans scroll the page (browser); horizontal drags turn it (us). */
+  .wrapper,
+  .wrapper :global(.scroll-area) { touch-action: pan-y pinch-zoom; }
+
   .wrapper { position: relative; }
 
   .perspective {
@@ -743,7 +725,7 @@ onDestroy(() => {
 
   .portrait-leaf {
     left: 0; width: 100%; height: 100%;
-    transform-origin: center top;
+    transform-origin: left center;
   }
 
   .landscape-leaf {
@@ -768,7 +750,6 @@ onDestroy(() => {
     isolation: isolate;
   }
 
-  .back-x { transform: rotateX(180deg); }
   .back-y { transform: rotateY(180deg); }
 
   .paper-back {
@@ -856,9 +837,11 @@ onDestroy(() => {
 
   .edge-click:disabled { cursor: default; }
 
-  /* Portrait uses swipe + TOC drawer, not dogears/edge-clicks */
-  .portrait :global(.dogear),
-  .portrait .edge-click { display: none; }
+  /* Fingers swipe; on a coarse pointer the strips would only sit over the
+     text's margins, stealing taps and the start of vertical pans. */
+  @media (pointer: coarse) {
+    .edge-click { display: none; }
+  }
 
   /* ─── Portrait TOC ─── */
   .toc-handle {

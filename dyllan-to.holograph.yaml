@@ -154,7 +154,7 @@ tome-engine:
       - "Pages flip on click/swipe/keyboard with smooth 3D rotation."
       - "Dot indicator showing current position. PREV/NEXT buttons."
       - "Landscape: two-page spread, leaves flip right-to-left (rotateY)."
-      - "Portrait: single-page flipbook, pages flip bottom-to-top (rotateX)."
+      - "Portrait: single page, leaves flip right-to-left on the same left hinge (rotateY)."
       - "Orientation switch maps reading position deterministically."
 
   how:
@@ -328,11 +328,11 @@ page-cover:
 page-epigraph:
   level: 2
   name: Epigraph Page
-  description: "'Assert nothing. Derive everything.' — the Ur framework motto."
+  description: "'Fate is set in stone, but you hold the hammer and the chisel.' — unattributed; a line from Justice's childhood."
 
   why:
     identity: "The book's epigraph. Sets the intellectual tone."
-    motivation: "Signal that this isn't a standard portfolio. There's a framework underneath."
+    motivation: "Set the stakes before the first page: what's given, and what you make of it."
 
   what:
     connections:
@@ -349,8 +349,7 @@ page-epigraph:
       position: 1
       page-number: "i"
       content:
-        quote: "Assert nothing. Derive everything."
-        attribution: "The Ur Framework"
+        quote: "Fate is set in stone, but you hold the hammer and the chisel."
       components: [CircuitVine, PageNumber]
 
 

@@ -46,31 +46,20 @@ describe("isFlippedFor", () => {
 });
 
 describe("transformFor", () => {
-  it("landscape: an unflipped leaf has no rotation, depth = (total - i) * DEPTH", () => {
+  it("an unflipped leaf has no rotation, depth = (total - i) * DEPTH", () => {
     // leaf 5, flipped=3, no anim → not flipped → onLeft=false.
     const z = (TOTAL - 5) * DEPTH;
-    expect(transformFor(5, 3, null, false, TOTAL)).toBe(`translateZ(${z}px) rotateY(0deg)`);
+    expect(transformFor(5, 3, null, TOTAL)).toBe(`translateZ(${z}px) rotateY(0deg)`);
   });
 
-  it("landscape: a flipped leaf rotates -180deg, depth = i * DEPTH", () => {
+  it("a flipped (any layout — the hinge is always left) leaf rotates -180deg, depth = i * DEPTH", () => {
     // leaf 1, flipped=3, no anim → flipped → onLeft=true.
     const z = 1 * DEPTH;
-    expect(transformFor(1, 3, null, false, TOTAL)).toBe(`translateZ(${z}px) rotateY(-180deg)`);
-  });
-
-  it("portrait: unflipped leaf is angle 0", () => {
-    const z = (TOTAL - 5) * DEPTH;
-    expect(transformFor(5, 3, null, true, TOTAL)).toBe(`translateZ(${z}px) rotateX(0deg)`);
-  });
-
-  it("portrait: flipped leaf angle = 180 - i*0.4", () => {
-    const z = 2 * DEPTH;
-    const angle = 180 - 2 * 0.4; // 179.2
-    expect(transformFor(2, 3, null, true, TOTAL)).toBe(`translateZ(${z}px) rotateX(${angle}deg)`);
+    expect(transformFor(1, 3, null, TOTAL)).toBe(`translateZ(${z}px) rotateY(-180deg)`);
   });
 
   it("respects an injected depth override", () => {
-    expect(transformFor(1, 3, null, false, TOTAL, 5)).toBe("translateZ(5px) rotateY(-180deg)");
+    expect(transformFor(1, 3, null, TOTAL, 5)).toBe("translateZ(5px) rotateY(-180deg)");
   });
 });
 

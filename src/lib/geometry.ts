@@ -4,13 +4,13 @@
  * Extracted from `Tome.svelte` (D4) so the highest-risk arithmetic — which
  * leaf is flipped, its transform, its transition — is unit-testable in
  * isolation. These functions are PURE: every piece of state they once read off
- * the component (`flipped`, `animation`, `isPortrait`, `prefersReducedMotion`,
+ * the component (`flipped`, `animation`, `prefersReducedMotion`,
  * `total`, `DEPTH`, the timing tokens) is now an explicit argument. The
  * component keeps owning that reactive state and passes it in; nothing here
  * touches Svelte, the DOM, or any token module.
  *
- * NOT extracted: the flip STATE machine (busy/timer/animation lifecycle,
- * goTo) — that stays in the component and is gated separately.
+ * The flip STATE machine (when a turn starts, ends, or is refused) lives in
+ * `book.ts`; this module only draws whatever state it is handed.
  */
 
 /** A flip-in-progress: the contiguous leaf range [from, to] turning together,
@@ -46,23 +46,19 @@ export function isFlippedFor(i: number, flipped: number, animation: Animation | 
 
 /**
  * The CSS `transform` for leaf `i`: a translateZ depth plus a rotation.
- * Portrait flips around the top edge (rotateX); landscape around the left
- * edge (rotateY). Flipped leaves stack from the front, unflipped from the back.
+ * Every layout hinges on the left edge (rotateY) — portrait included, so the
+ * turn axis stays horizontal and vertical scrolling is free for reading
+ * (`gestures.ts`). Flipped leaves stack from the front, unflipped from the back.
  */
 export function transformFor(
   i: number,
   flipped: number,
   animation: Animation | null,
-  isPortrait: boolean,
   total: number,
   depth = DEPTH,
 ): string {
   const onLeft = isFlippedFor(i, flipped, animation);
   const z = (onLeft ? i : total - i) * depth;
-  if (isPortrait) {
-    const angle = onLeft ? 180 - i * 0.4 : 0;
-    return `translateZ(${z}px) rotateX(${angle}deg)`;
-  }
   const rotation = onLeft ? "rotateY(-180deg)" : "rotateY(0deg)";
   return `translateZ(${z}px) ${rotation}`;
 }
