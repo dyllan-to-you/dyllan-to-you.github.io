@@ -1,6 +1,6 @@
 # Technomagyck Tome — dyllan.to
 
-A 3D page-flipping personal website rendered as a solarpunk leather tome. Astro 6 (static) + Svelte 5.
+A 3D page-flipping personal website rendered as a solarpunk leather tome. Astro 7 (static) + Svelte 5.
 
 - **Landscape**: two-page book spread, right-to-left page flip (`rotateY` around the left edge)
 - **Portrait**: single-page flipbook, bottom-to-top flip (`rotateX` around the top edge)

@@ -21,21 +21,20 @@
     "format:check": "biome format src/"
   },
   "dependencies": {
-    "@astrojs/rss": "^4.0.18",
-    "@astrojs/svelte": "^8.0.5",
-    "astro": "^6.1.9",
-    "rehype-slug": "^6.0.0",
-    "svelte": "^5.28.2"
+    "@astrojs/rss": "^4.0.19",
+    "@astrojs/svelte": "^9.0.1",
+    "astro": "^7.3.6",
+    "svelte": "^5.57.2"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.8",
-    "@axe-core/playwright": "^4.11.2",
-    "@biomejs/biome": "^2.4.7",
-    "@playwright/test": "^1.58.2",
-    "@types/node": "^25.9.1",
-    "playwright": "^1.58.2",
+    "@astrojs/check": "^0.9.10",
+    "@axe-core/playwright": "^4.13.0",
+    "@biomejs/biome": "^2.5.15",
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^26.6.4",
+    "playwright": "^1.63.0",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.7"
+    "vitest": "^5.0.3"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

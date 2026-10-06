@@ -1,6 +1,6 @@
 # dyllan-to — Agent Guide
 
-Personal site for Dyllan Justice Tô-Yu. Astro 6 + Svelte 5. Two content collections (`pages`, `writings`), each authored as YAML. No MDX in this project.
+Personal site for Dyllan Justice Tô-Yu. Astro 7 + Svelte 5. Two content collections (`pages`, `writings`), each authored as YAML. No MDX in this project.
 
 ## Stack shape
 
@@ -18,7 +18,7 @@ Personal site for Dyllan Justice Tô-Yu. Astro 6 + Svelte 5. Two content collect
 
 ### T1 — Single-extension content filenames
 
-Astro 6's glob loader derives `entry.id` from the filename with eccentric extension handling. Multi-part extensions like `<slug>.writing.yaml` produce broken ids (e.g., `<slug>writing` without the dot). Keep to `<slug>.yaml`; encode type via directory, not filename.
+Astro's glob loader (seen on 6; assume still true on 7) derives `entry.id` from the filename with eccentric extension handling. Multi-part extensions like `<slug>.writing.yaml` produce broken ids (e.g., `<slug>writing` without the dot). Keep to `<slug>.yaml`; encode type via directory, not filename.
 
 **Why:** Discovered when atlas writing failed to resolve its route — entry id was `we-fed-machines-an-atlaswriting`. Fixed by renaming.
 
@@ -74,7 +74,7 @@ The tome renders every leaf in DOM at once and uses `inert` on non-active leaves
 
 ### T8 — Bust `.astro/` after content-schema changes
 
-Astro 6 caches parsed content-collection data in `.astro/data-store.json`, keyed on `content-config-digest`. When you add a field to a collection schema — especially with `.default()` — the digest doesn't always change in a way that triggers re-validation. `getCollection()` returns entries that look correct in the cache file but never expose the new field to consumers. Dev-server restart alone is not enough; the on-disk cache survives.
+Astro (seen on 6) caches parsed content-collection data in `.astro/data-store.json`, keyed on `content-config-digest`. When you add a field to a collection schema — especially with `.default()` — the digest doesn't always change in a way that triggers re-validation. `getCollection()` returns entries that look correct in the cache file but never expose the new field to consumers. Dev-server restart alone is not enough; the on-disk cache survives.
 
 **Why:** Discovered 2026-05-25 wiring a `draft` flag into `PageSchema`. The cache file showed `"draft": true` for the three drafted entries, but the SSR'd Svelte island's `props=` attribute had zero `"draft"` occurrences for ANY of 11 page entries. Multiple restarts of `pnpm dev` did not fix it. `rm -rf .astro node_modules/.vite` + rebuild did. Sibling memory: `feedback_astro_content_cache_invalidation.md`.
 
