@@ -56,7 +56,7 @@ $effect(() => {
       <div class="header">&gt; {page.header}</div>
     {/if}
 
-    <!-- Epigraph layout (centered quote + attribution). MODE-gated on
+    <!-- Epigraph layout (centered quote, optional attribution). MODE-gated on
          page.block; the refine guarantees a quote is present here. -->
     {#if page.block === 'epigraph'}
       <div class="centered">
@@ -64,8 +64,10 @@ $effect(() => {
           <div class="prompt">&gt; {page.prompt}</div>
         {/if}
         <blockquote>{page.quote}</blockquote>
-        <div class="rule"></div>
-        <p class="attribution">&mdash; {page.attribution}</p>
+        {#if page.attribution}
+          <div class="rule"></div>
+          <p class="attribution">&mdash; {page.attribution}</p>
+        {/if}
       </div>
     {/if}
 

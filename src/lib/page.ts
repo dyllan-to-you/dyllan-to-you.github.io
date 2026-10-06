@@ -49,7 +49,7 @@ export const PageSchema = z
     // full union — the orthogonal slots (body/cards/chapter/header/closing)
     // still COMPOSE within a `flow` block, so a union would over-constrain.
     //   flow     — default prose/cards/chapter leaf
-    //   epigraph — centered quote + attribution (no body/cards/lines/chapter)
+    //   epigraph — centered quote, optional attribution (no body/cards/lines/chapter)
     //   colophon — terminal colophon lines (no body/cards/quote)
     // .default("flow") → the cover page (and any leaf that omits it) is flow.
     // NB: adding this .default() requires busting .astro/ (tenet T8) so the
