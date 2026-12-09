@@ -46,7 +46,7 @@ src/
     Tome.svelte          Book engine: flip state machine, 3D transforms, input, URL
                          routing (pushState/popstate), focus management, orientation.
     ContentPage.svelte   Content-leaf renderer (layout MODE driven by page.block).
-    TocPage.svelte       Table of contents (landscape verso + portrait drawer; nests
+    TocPage.svelte       Table of contents (landscape verso + portrait contents leaf; nests
                          child pages under the parent named by their `parent` field).
     CoverPage.svelte     Front/back cover (owns the sigilPulse keyframe).
     CoverSigil.svelte    Geometric/organic central emblem.

@@ -18,9 +18,9 @@
  *   Every move between leaves passes through `turning`; while turning, the
  *   book ignores further turns (a hand mid-turn can't start another).
  *
- *   Orthogonal region — contents: closed ⇄ open (TOGGLE_CONTENTS,
- *   CLOSE_CONTENTS). Any turn closes the contents. RESET (the layout changed
- *   under the book) drops a turn in flight and closes the contents.
+ *   The contents are a page, not an overlay: GOTO it like any other. RELAYOUT
+ *   (the layout changed, and with it the set of leaves) lands on a given leaf
+ *   at rest, dropping any turn in flight.
  *
  * Pure: no Svelte, no DOM. `flipMs` is passed in so the stagger can derive
  * from the turn duration without importing the component's tokens.
@@ -33,8 +33,6 @@ export interface BookState {
   flipped: number;
   /** The turn in progress, or null at rest. */
   turning: Animation | null;
-  /** The contents drawer (portrait) is open. */
-  contents: boolean;
 }
 
 export type BookEvent =
@@ -43,13 +41,11 @@ export type BookEvent =
   | { type: "GOTO"; to: number }
   | { type: "OPEN" }
   | { type: "TURN_DONE" }
-  | { type: "TOGGLE_CONTENTS" }
-  | { type: "CLOSE_CONTENTS" }
-  | { type: "RESET" };
+  | { type: "RELAYOUT"; at: number };
 
 export type Phase = "closed-front" | "open" | "turning" | "closed-back";
 
-export const initialBook: BookState = { flipped: 0, turning: null, contents: false };
+export const initialBook: BookState = { flipped: 0, turning: null };
 
 export type Position = Exclude<Phase, "turning">;
 
@@ -74,12 +70,10 @@ export function step(s: BookState, e: BookEvent, total: number, flipMs: number):
   switch (e.type) {
     case "TURN_DONE":
       return s.turning ? { ...s, turning: null } : s;
-    case "RESET":
-      return s.turning || s.contents ? { ...s, turning: null, contents: false } : s;
-    case "TOGGLE_CONTENTS":
-      return s.flipped > 0 ? { ...s, contents: !s.contents } : s;
-    case "CLOSE_CONTENTS":
-      return s.contents ? { ...s, contents: false } : s;
+    case "RELAYOUT": {
+      const at = Math.min(Math.max(e.at, 0), total);
+      return at === s.flipped && !s.turning ? s : { flipped: at, turning: null };
+    }
     case "NEXT":
       return turnTo(s, s.flipped + 1, total, flipMs);
     case "PREV":
@@ -105,7 +99,6 @@ function turnTo(s: BookState, target: number, total: number, flipMs: number): Bo
   return {
     flipped: target,
     turning: { from, to, forward, startFlipped: s.flipped, staggerMs },
-    contents: false,
   };
 }
 

@@ -17,10 +17,11 @@
  *                                  page, where they scroll natively (and
  *                                  Space on a focused button presses it)
  *   any key + Alt/Ctrl/Meta/Shift  — (browser shortcuts: Alt+← is Back)
- *   Esc                            CLOSE_CONTENTS (when contents are open)
  *   edge strip / dogear click      NEXT · PREV (wired in the template;
  *                                  edge strips only for fine pointers)
  *   cover click                    OPEN (wired in the template)
+ *   folio click (single page)      GOTO the contents leaf (wired in the
+ *                                  template)
  *
  * Layout (spread vs single page) follows the window's shape; affordances
  * follow what the device can do. Nothing here reads the orientation.
@@ -57,12 +58,10 @@ export interface KeyContext {
   onControl: boolean;
   /** Focus is on a button: Space presses it. */
   onButton: boolean;
-  contentsOpen: boolean;
 }
 
 /** A keypress. */
 export function keyIntent(key: string, ctx: KeyContext): BookEvent | null {
-  if (key === "Escape") return ctx.contentsOpen ? { type: "CLOSE_CONTENTS" } : null;
   if (ctx.modified || ctx.onControl) return null;
   if (key === "ArrowRight") return { type: "NEXT" };
   if (key === "ArrowLeft") return { type: "PREV" };

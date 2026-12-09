@@ -11,13 +11,28 @@ let {
   vine,
   registerScrollArea,
   onCardNavigate,
+  onFolio,
+  headPath,
+  onHome,
 }: {
   page: TomePage;
   number: string | null;
   vine: string;
   registerScrollArea?: (el: HTMLElement | null) => void;
   onCardNavigate?: (href: string) => void;
+  onFolio?: () => void;
+  /** Single-page layout: the running head, `❦/dyllan.to/<headPath>`, marks
+   *  whose book this is on every page (the spread's versos already do). */
+  headPath?: string;
+  onHome?: () => void;
 } = $props();
+
+/** Plain left-clicks turn to the cover; modified clicks open "/" natively. */
+function home(e: MouseEvent) {
+  if (!onHome || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+  e.preventDefault();
+  onHome();
+}
 
 let scrollAreaEl = $state<HTMLElement | null>(null);
 
@@ -127,15 +142,58 @@ $effect(() => {
     {/if}
   </div>
 
-  <PageNumber {number}/>
+  {#if headPath !== undefined}
+    <div class="running-head">
+      <a class="home" href="/" onclick={home}><span class="glyph" aria-hidden="true">❦</span>/dyllan.to</a>{headPath ? `/${headPath}` : ''}
+    </div>
+  {/if}
+
+  <PageNumber {number} onclick={onFolio}/>
 </div>
 
 <style>
   .page {
     width: 100%; height: 100%; box-sizing: border-box;
-    padding: 60px 32px 32px; position: relative;
+    /* Bottom padding clears the folio (bottom: 16px, ~30px tall) so the
+       scroll-area's fade ends above it instead of running under it. */
+    padding: 60px 32px 52px; position: relative;
     background: var(--tome-bg-paper);
     display: flex; flex-direction: column;
+  }
+
+  /* ─── Running head (single-page layout) ─── */
+  .running-head {
+    position: absolute;
+    top: 20px; left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100% - 120px); /* clear both corner dogears */
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-family: var(--tome-font-mono);
+    font-size: var(--tome-text-chrome);
+    letter-spacing: 0.04em;
+    color: var(--tome-term-green);
+  }
+
+  .home {
+    color: inherit;
+    text-decoration: none;
+    padding: 2px 4px;
+    margin: -2px -4px;
+    border-radius: 2px;
+    transition: background 0.2s;
+  }
+
+  .home:hover { background: rgba(45, 107, 63, 0.08); }
+  .home:focus-visible {
+    outline: 2px solid rgba(45, 107, 63, 0.7);
+    outline-offset: 2px;
+  }
+
+  .glyph {
+    color: var(--tome-copper);
+    margin-right: 2px;
+    font-size: var(--tome-text-body);
+    vertical-align: -1px;
   }
 
   .scroll-area {

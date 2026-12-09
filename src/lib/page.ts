@@ -51,10 +51,13 @@ export const PageSchema = z
     //   flow     — default prose/cards/chapter leaf
     //   epigraph — centered quote, optional attribution (no body/cards/lines/chapter)
     //   colophon — terminal colophon lines (no body/cards/quote)
+    //   contents — the table of contents as a leaf, rendered from the book's
+    //              own TOC (carries nothing). Single-page layout only: the
+    //              spread already shows the contents on every verso.
     // .default("flow") → the cover page (and any leaf that omits it) is flow.
     // NB: adding this .default() requires busting .astro/ (tenet T8) so the
     // content cache re-validates and exposes the field to the island.
-    block: z.enum(["flow", "epigraph", "colophon"]).default("flow"),
+    block: z.enum(["flow", "epigraph", "colophon", "contents"]).default("flow"),
     variant: z.enum(["front", "back"]).optional(),
     chapter: ChapterSchema.optional(),
     backFace: z.enum(["cover"]).optional(),
@@ -84,25 +87,35 @@ export const PageSchema = z
     const has = (v: unknown) => v !== undefined && !(Array.isArray(v) && v.length === 0);
     if (page.block === "epigraph") {
       if (!has(page.quote)) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "block:epigraph requires a `quote`", path: ["quote"] });
+        ctx.addIssue({ code: "custom", message: "block:epigraph requires a `quote`", path: ["quote"] });
       }
       for (const f of ["body", "cards", "lines", "chapter"] as const) {
         if (has(page[f])) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             message: `block:epigraph must not carry \`${f}\` (it renders only the centered quote)`,
+            path: [f],
+          });
+        }
+      }
+    } else if (page.block === "contents") {
+      for (const f of ["body", "cards", "quote", "lines", "chapter", "header", "closing", "toc"] as const) {
+        if (has(page[f])) {
+          ctx.addIssue({
+            code: "custom",
+            message: `block:contents must not carry \`${f}\` (it renders the book's own contents)`,
             path: [f],
           });
         }
       }
     } else if (page.block === "colophon") {
       if (!has(page.lines)) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "block:colophon requires `lines`", path: ["lines"] });
+        ctx.addIssue({ code: "custom", message: "block:colophon requires `lines`", path: ["lines"] });
       }
       for (const f of ["body", "cards", "quote"] as const) {
         if (has(page[f])) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             message: `block:colophon must not carry \`${f}\` (it renders only the colophon lines)`,
             path: [f],
           });
@@ -112,14 +125,14 @@ export const PageSchema = z
       // flow
       if (has(page.quote)) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: "block:flow must not carry `quote` (set block:epigraph)",
           path: ["quote"],
         });
       }
       if (has(page.lines)) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: "block:flow must not carry `lines` (set block:colophon)",
           path: ["lines"],
         });

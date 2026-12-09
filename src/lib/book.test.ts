@@ -71,20 +71,12 @@ describe("step", () => {
     expect(step(settle(turning), { type: "NEXT" }, TOTAL, MS).flipped).toBe(5);
   });
 
-  it("a turn closes the contents", () => {
-    const s = step(at(3, { contents: true }), { type: "GOTO", to: 6 }, TOTAL, MS);
-    expect(s.contents).toBe(false);
-  });
-
-  it("contents toggle only once the book is open", () => {
-    const closed = at(0);
-    expect(step(closed, { type: "TOGGLE_CONTENTS" }, TOTAL, MS)).toBe(closed);
-    expect(step(at(2), { type: "TOGGLE_CONTENTS" }, TOTAL, MS).contents).toBe(true);
-  });
-
-  it("RESET drops a turn in flight and closes the contents", () => {
-    const turning = step(at(3, { contents: true }), { type: "NEXT" }, TOTAL, MS);
-    expect(step(turning, { type: "RESET" }, TOTAL, MS)).toEqual(at(4));
+  it("RELAYOUT lands on a leaf at rest, dropping a turn in flight", () => {
+    const turning = step(at(3), { type: "NEXT" }, TOTAL, MS);
+    expect(step(turning, { type: "RELAYOUT", at: 5 }, TOTAL, MS)).toEqual(at(5));
+    expect(step(at(3), { type: "RELAYOUT", at: 99 }, TOTAL, MS)).toEqual(at(TOTAL));
+    const rest = at(3);
+    expect(step(rest, { type: "RELAYOUT", at: 3 }, TOTAL, MS)).toBe(rest);
   });
 });
 
@@ -106,7 +98,7 @@ describe("gestures", () => {
     expect(wheelIntent(30, 20)).toBeNull();
   });
 
-  const ctx = { modified: false, inScrollArea: false, onControl: false, onButton: false, contentsOpen: false };
+  const ctx = { modified: false, inScrollArea: false, onControl: false, onButton: false };
 
   it("horizontal arrows turn everywhere, vertical keys only outside a long page", () => {
     expect(keyIntent("ArrowRight", { ...ctx, inScrollArea: true })).toEqual({ type: "NEXT" });
@@ -121,9 +113,8 @@ describe("gestures", () => {
     expect(keyIntent("ArrowRight", { ...ctx, onButton: true })).toEqual({ type: "NEXT" });
   });
 
-  it("keys on a link or field belong to it; Esc closes the contents", () => {
+  it("keys on a link or field belong to it", () => {
     expect(keyIntent("ArrowRight", { ...ctx, onControl: true })).toBeNull();
-    expect(keyIntent("Escape", { ...ctx, contentsOpen: true })).toEqual({ type: "CLOSE_CONTENTS" });
     expect(keyIntent("Escape", ctx)).toBeNull();
   });
 });

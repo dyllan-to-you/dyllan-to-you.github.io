@@ -43,3 +43,22 @@ export function pathForIndex(i: number, slugs: string[], total: number): string 
   const slug = slugs[i];
   return slug ? `/${slug}` : "/";
 }
+
+/**
+ * Like `indexForPath`, for a layout that hides some pages (single-page mode
+ * shows a contents leaf that the spread doesn't need: its versos already
+ * carry the contents). A path naming a page this layout hides resolves to the
+ * nearest visible page before it — `/contents` in a spread opens the epigraph
+ * spread, contents on the left. Unknown paths still return -1.
+ */
+export function indexForPathIn(pathname: string, slugs: string[], allSlugs: string[], total: number): number {
+  const idx = indexForPath(pathname, slugs, total);
+  if (idx >= 0) return idx;
+  const pos = allSlugs.indexOf(pathname.replace(/^\/+|\/+$/g, ""));
+  if (pos < 0) return -1;
+  for (let i = pos - 1; i >= 0; i--) {
+    const visible = slugs.indexOf(allSlugs[i]);
+    if (visible >= 0) return visible;
+  }
+  return 0;
+}

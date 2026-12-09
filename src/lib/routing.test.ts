@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BACK_SLUG, indexForPath, pathForIndex } from "./routing";
+import { BACK_SLUG, indexForPath, indexForPathIn, pathForIndex } from "./routing";
 
 // A representative slug table: index 0 is the cover (empty slug), then the
 // interior leaves. `total` is the leaf count; `total` itself maps to /back.
@@ -51,5 +51,19 @@ describe("pathForIndex", () => {
     for (let i = 0; i <= TOTAL; i++) {
       expect(indexForPath(pathForIndex(i, SLUGS, TOTAL), SLUGS, TOTAL)).toBe(i);
     }
+  });
+});
+
+describe("indexForPathIn", () => {
+  const ALL = ["", "epigraph", "contents", "resume", "now", "colophon"];
+  it("resolves a visible page as usual", () => {
+    expect(indexForPathIn("/resume", SLUGS, ALL, TOTAL)).toBe(2);
+    expect(indexForPathIn("/contents", ALL, ALL, ALL.length)).toBe(2);
+  });
+  it("sends a page this layout hides to the nearest visible page before it", () => {
+    expect(indexForPathIn("/contents", SLUGS, ALL, TOTAL)).toBe(1); // epigraph
+  });
+  it("still fails visibly on an unknown path", () => {
+    expect(indexForPathIn("/nope", SLUGS, ALL, TOTAL)).toBe(-1);
   });
 });
