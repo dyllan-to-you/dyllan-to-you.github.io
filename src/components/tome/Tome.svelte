@@ -6,7 +6,8 @@
 
   Renders in two modes based on viewport orientation:
     Landscape: two-page spread, rotateY around left edge. TOC on verso.
-    Portrait:  single page, rotateY around the left edge. TOC in drawer.
+    Portrait:  single page, rotateY around the left edge. TOC is a leaf of its
+               own (block: contents), reached by tapping the folio.
 
   Mental model: a stack of leaves. `flipped` is how many have been turned.
   The statechart in src/lib/book.ts owns every change of state; inputs map
@@ -27,7 +28,7 @@ import {
 import { dragIntent, keyIntent, wheelIntent } from "../../lib/gestures";
 import type { TomePage } from "../../lib/page";
 import {
-  indexForPath as routeIndexForPath,
+  indexForPathIn as routeIndexForPath,
   pathForIndex as routePathForIndex,
 } from "../../lib/routing";
 import ContentPage from "./ContentPage.svelte";
@@ -38,7 +39,17 @@ import { interaction, layout, timing } from "./tokens.ts";
 
 type Section = NonNullable<TomePage["sections"]>[number];
 
-let { pages }: { pages: TomePage[] } = $props();
+let { pages: allPages }: { pages: TomePage[] } = $props();
+
+let isPortrait = $state(false);
+
+/* The leaves this layout shows. The contents leaf is single-page only: the
+   spread already carries the contents on every verso. Everything indexed by
+   leaf (TOC entries, sections, numbers, routing) derives from this. */
+let pages = $derived(
+  isPortrait ? allPages : allPages.filter((p) => p.block !== "contents"),
+);
+let contentsIndex = $derived(pages.findIndex((p) => p.block === "contents"));
 
 /* ═══════════════════════════════════════════════
      Derived page data
@@ -125,7 +136,9 @@ let contentRefs: Map<number, HTMLElement> = new Map();
 
 let pageNumbers = $derived.by(() => {
   let idx = 0;
-  return pages.map((p) => (p.pageLayout !== "cover" ? toRoman(++idx) : null));
+  // The contents leaf is front matter: unnumbered, so a page keeps its folio
+  // in both layouts.
+  return pages.map((p) => (p.pageLayout !== "cover" && p.block !== "contents" ? toRoman(++idx) : null));
 });
 
 let vineSide = $derived(
@@ -149,12 +162,13 @@ let DEPTH_UI = $derived((total + 2) * DEPTH);
      names the template and geometry read are derived from it.
   ═══════════════════════════════════════════════ */
 
-let isPortrait = $state(false);
 // raw: BookState is an immutable value, replaced whole by every dispatch.
 let book = $state.raw<BookState>(initialBook);
 let flipped = $derived(book.flipped);
 let animation = $derived(book.turning);
-let tocOpen = $derived(book.contents);
+// The leaf the reader turned to the contents from: the TOC marks it as
+// "you are here" and offers its sections.
+let cameFrom = $state(1);
 // Focus timeout — distinct from the turn-settle timer ($effect below). Tracked so
 // an interleaving nav can cancel a focus() aimed at a now-superseded target.
 let focusTimer: ReturnType<typeof setTimeout> | undefined;
@@ -218,8 +232,9 @@ function isActiveLeaf(i: number): boolean {
   return false;
 }
 
-/* Track orientation flips to reset state. previousPortrait stays non-reactive
-   (we only want to snapshot the last value the effect saw). */
+/* Track orientation flips: the set of leaves changes with the layout, so
+   land on whatever leaf the URL names in the new one. previousPortrait stays
+   non-reactive (we only want to snapshot the last value the effect saw). */
 let previousPortrait: boolean | undefined;
 
 $effect(() => {
@@ -231,7 +246,14 @@ $effect(() => {
   if (previousPortrait === current) return;
   previousPortrait = current;
   // untrack: dispatch reads `book`; this effect must follow orientation only.
-  untrack(() => dispatch({ type: "RESET" }));
+  untrack(() => {
+    const at = Math.max(0, indexForPath(window.location.pathname));
+    dispatch({ type: "RELAYOUT", at });
+    // A page this layout hides (/contents in a spread) resolved to a
+    // neighbour; keep the URL honest about where the book now is.
+    const path = pathForIndex(at);
+    if (window.location.pathname !== path) history.replaceState(null, "", path);
+  });
 });
 
 /* ═══════════════════════════════════════════════
@@ -239,14 +261,16 @@ $effect(() => {
   ═══════════════════════════════════════════════ */
 
 let slugs = $derived(pages.map((p) => p.slug ?? ""));
+let allSlugs = $derived(allPages.map((p) => p.slug ?? ""));
 
 // Thin component-side wrappers over the PURE routing fns (src/lib/routing.ts).
 // They close over the reactive `slugs`/`total` so every call sees current
 // state; the pure fns themselves take that state as explicit args (testable
 // in isolation). `indexForPath` still returns -1 for an unknown path so
-// callers can fail visibly; the virtual "back" slug lives in the module.
+// callers can fail visibly; a page this layout hides resolves to the nearest
+// visible page before it; the virtual "back" slug lives in the module.
 function indexForPath(pathname: string): number {
-  return routeIndexForPath(pathname, slugs, total);
+  return routeIndexForPath(pathname, slugs, allSlugs, total);
 }
 
 function pathForIndex(i: number): string {
@@ -263,7 +287,13 @@ onMount(() => {
   // as an unwanted green ring on first paint.
   // unknown direct-nav URL: deliberate cover fallback (clamp -1 → 0) so a bad
   // typed/shared URL still lands somewhere sane rather than rejecting the nav.
-  const initialIdx = Math.max(0, indexForPath(window.location.pathname));
+  const resolved = indexForPath(window.location.pathname);
+  const initialIdx = Math.max(0, resolved);
+  // A known page this layout hides (/contents in a spread) resolved to a
+  // neighbour: say so in the URL. Unknown paths keep theirs (fail visibly).
+  if (resolved >= 0 && pathForIndex(resolved) !== window.location.pathname) {
+    history.replaceState(null, "", pathForIndex(resolved));
+  }
   if (initialIdx !== flipped) {
     goTo(initialIdx, { source: "mount" });
   }
@@ -300,6 +330,7 @@ function dispatch(event: BookEvent, { source = "user" }: { source?: NavSource } 
   const prev = book;
   const next = step(prev, event, total, timing.flipMs);
   if (next === prev) return;
+  if (next.flipped === contentsIndex && prev.flipped !== contentsIndex) cameFrom = prev.flipped;
   book = next;
   if (next.turning && next.turning !== prev.turning) onTurn(next.flipped, source);
 }
@@ -354,7 +385,7 @@ function onTurn(target: number, source: NavSource) {
 }
 
 /* A turn settles itself: one timer per turn, cleared if the turn is dropped
-   (RESET) or the component unmounts. Keyed on `animation`, a $derived, so it
+   (RELAYOUT) or the component unmounts. Keyed on `animation`, a $derived, so it
    fires per turn rather than per state change. */
 $effect(() => {
   const turning = animation;
@@ -405,6 +436,13 @@ function scrollToSection(pageIndex: number, sectionId: string) {
     });
     heading.focus({ preventScroll: true });
   }
+}
+
+/** From the contents leaf, a section lives on another leaf: turn there, then
+    scroll once it faces the reader (inert leaves refuse focus). */
+function scrollFromContents(pageIndex: number, sectionId: string) {
+  goTo(pageIndex);
+  setTimeout(() => scrollToSection(pageIndex, sectionId), timing.flipMs + 60);
 }
 
 function registerContentRef(pageIndex: number, el: HTMLElement | null) {
@@ -483,7 +521,6 @@ function handleKeydown(event: KeyboardEvent) {
     // A link or field keeps its native arrow handling.
     onControl: tag === "A" || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT",
     onButton: tag === "BUTTON",
-    contentsOpen: tocOpen,
   });
   if (!intent) return;
   event.preventDefault();
@@ -589,7 +626,11 @@ onDestroy(() => {
             {#if page.pageLayout === 'cover'}
               <CoverPage variant={page.variant}/>
             {:else}
-              <ContentPage {page} number={pageNumbers[i]} vine={vineSide[i]} registerScrollArea={(el) => registerContentRef(i, el)} onCardNavigate={handleCardNavigate}/>
+              {#if page.block === 'contents'}
+                <TocPage {tocEntries} {pageSections} activePage={cameFrom} onNavigate={goTo} onScrollToSection={scrollFromContents}/>
+              {:else}
+                <ContentPage {page} number={pageNumbers[i]} vine={vineSide[i]} registerScrollArea={(el) => registerContentRef(i, el)} onCardNavigate={handleCardNavigate} onFolio={isPortrait && contentsIndex >= 0 ? () => goTo(contentsIndex) : undefined} headPath={isPortrait ? (page.slug ?? '') : undefined} onHome={() => goTo(0)}/>
+              {/if}
               <button class="edge-click edge-back" type="button" onclick={goBack} disabled={busy} tabindex="-1" aria-hidden="true"></button>
               <button class="edge-click edge-fwd" type="button" onclick={goForward} disabled={busy} tabindex="-1" aria-hidden="true"></button>
               <Dogear direction="forward" onclick={goForward} disabled={busy}/>
@@ -641,37 +682,6 @@ onDestroy(() => {
     </div>
 
 
-    <!-- Portrait: TOC handle is a tab on the book's top edge -->
-    {#if isPortrait && flipped > 0}
-      <button
-        class="toc-handle"
-        onclick={() => dispatch({ type: "TOGGLE_CONTENTS" })}
-        aria-expanded={tocOpen}
-        aria-controls="portrait-toc"
-      >
-        <span class="toc-handle-icon" class:open={tocOpen}>▾</span>
-        <span class="toc-handle-label">{tocOpen ? 'close' : 'contents'}</span>
-      </button>
-    {/if}
-
-    <!-- Portrait: TOC drawer drops down over the book -->
-    {#if isPortrait}
-      <div
-        id="portrait-toc"
-        class="toc-drawer"
-        class:open={tocOpen}
-      >
-        <TocPage {tocEntries} {pageSections} activePage={flipped} onNavigate={goTo} onFlipBack={() => dispatch({ type: "CLOSE_CONTENTS" })} onScrollToSection={scrollToSection}/>
-      </div>
-    {/if}
-
-    <!-- Portrait: page indicator -->
-    {#if isPortrait && !tocOpen}
-      <div class="page-indicator">
-        {flipped} / {total}
-      </div>
-    {/if}
-
     {#if !isPortrait && !bookOpen}
       <div class="hint" aria-hidden="true">
         click to open
@@ -701,8 +711,7 @@ onDestroy(() => {
   }
 
   .tome-root.portrait {
-    padding: 36px 4px 4px;
-    justify-content: flex-start;
+    padding: 4px;
   }
 
   /* Vertical pans scroll the page (browser); horizontal drags turn it (us). */
@@ -841,69 +850,6 @@ onDestroy(() => {
      text's margins, stealing taps and the start of vertical pans. */
   @media (pointer: coarse) {
     .edge-click { display: none; }
-  }
-
-  /* ─── Portrait TOC ─── */
-  .toc-handle {
-    position: absolute;
-    top: -26px; left: 50%;
-    transform: translateX(-50%);
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 20px 10px;
-    background: var(--tome-bg-paper);
-    border: none;
-    border-radius: 6px 6px 0 0;
-    cursor: pointer;
-    font-family: var(--tome-font-mono);
-    color: var(--tome-term-green);
-    font-size: var(--tome-text-caption);
-    letter-spacing: 0.08em;
-    opacity: 0.92;
-    transition: opacity 0.2s;
-    z-index: 12;
-  }
-
-  .toc-handle:hover,
-  .toc-handle:focus-visible { opacity: 1; }
-
-  .toc-handle-icon {
-    display: inline-block;
-    transition: transform 0.25s;
-    font-size: var(--tome-text-caption);
-    line-height: 1;
-  }
-
-  .toc-handle-icon.open {
-    transform: rotate(180deg);
-  }
-
-  .toc-drawer {
-    position: absolute;
-    top: 0; left: 0; right: 0;
-    max-height: 0;
-    overflow: hidden;
-    border-radius: 0 0 6px 6px;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.3);
-    transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-    z-index: 11;
-    background: var(--tome-bg-paper);
-  }
-
-  .toc-drawer.open {
-    max-height: 70vh;
-  }
-
-  /* ─── Portrait page indicator ─── */
-  .page-indicator {
-    text-align: center;
-    margin-top: 8px;
-    font-family: var(--tome-font-mono);
-    color: var(--tome-gold);
-    font-size: var(--tome-text-caption);
-    opacity: 0.75;
-    letter-spacing: 0.15em;
   }
 
   .hint {

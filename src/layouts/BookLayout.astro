@@ -5,7 +5,7 @@ import StickyNote from "../components/post/StickyNote.svelte";
 import { extractSections, type TomePage } from "../lib/page";
 import { isPublished } from "../lib/content";
 import { escapeHtml } from "../lib/html";
-import { renderBody as renderWritingBody, getReadingTime, type Writing } from "../lib/writing";
+import { renderBody as renderWritingBody, getReadingTime, isChapter, type Writing } from "../lib/writing";
 import "../styles/guide.css";
 
 const SITE_DESCRIPTION =
@@ -42,9 +42,25 @@ const rawPages = await getCollection("pages", ({ data }) => isPublished(data));
 const sortedPages = rawPages.sort((a, b) => a.data.order - b.data.order);
 
 // Writings — newest first for card listing; same order for in-book pages.
-const publishedWritings = (
+// Bare lines aren't chapters (`isChapter`, shared with [...slug].astro); they
+// live only on the epigraph die.
+const allWritings = (
   await getCollection("writings", ({ data }) => isPublished(data))
 ).sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
+const publishedWritings = allWritings.filter((w) => isChapter(w.data));
+
+// Epigraph die faces, oldest first so the order reads as a history. A
+// text-less (span-attributed) writing can't be a face; the schema doesn't
+// stop `epigraph: true` there, so fail visibly instead of dropping it.
+const epigraphFaces = allWritings
+  .filter((w) => w.data.epigraph)
+  .reverse()
+  .map((w) => {
+    if (w.data.text === undefined) {
+      throw new Error(`writing "${w.id}" has epigraph: true but no \`text\` to show`);
+    }
+    return { text: w.data.text.trim(), attribution: w.data.attribution };
+  });
 
 /** Format a writing's date for the in-book header. */
 function fmtDate(d: Date): string {
@@ -137,6 +153,7 @@ for (const entry of sortedPages) {
     body: data.body,
     sections: data.body ? extractSections(data.body) : [],
     cards,
+    ...(data.block === "epigraph" && epigraphFaces.length > 0 ? { faces: epigraphFaces } : {}),
   });
 
   // Inject writings as book pages after the Writings index.

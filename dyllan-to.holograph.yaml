@@ -350,6 +350,12 @@ page-epigraph:
       page-number: "i"
       content:
         quote: "Fate is set in stone, but you hold the hammer and the chisel."
+        # The stone die. Face 0 is `quote` — every visit opens on it (not a
+        # message of the day). Other faces are writings with `epigraph: true`
+        # (src/content/writings/); a roll is uniform and may repeat, the
+        # tumble shows it landed. Words verbatim — don't polish. The die is
+        # inline in ContentPage.svelte (the epigraph block), not a component.
+        faces: [writing:live-a-good-story, writing:we-rise]
       components: [CircuitVine, PageNumber]
 
 

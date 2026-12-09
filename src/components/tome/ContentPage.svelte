@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { TomePage } from "../../lib/page";
+import type { EpigraphFace, TomePage } from "../../lib/page";
 import ChapterHeader from "./ChapterHeader.svelte";
 import CircuitVine from "./CircuitVine.svelte";
 import PageNumber from "./PageNumber.svelte";
@@ -11,13 +11,60 @@ let {
   vine,
   registerScrollArea,
   onCardNavigate,
+  onFolio,
+  headPath,
+  onHome,
 }: {
   page: TomePage;
   number: string | null;
   vine: string;
   registerScrollArea?: (el: HTMLElement | null) => void;
   onCardNavigate?: (href: string) => void;
+  onFolio?: () => void;
+  /** Single-page layout: the running head, `❦/dyllan.to/<headPath>`, marks
+   *  whose book this is on every page (the spread's versos already do). */
+  headPath?: string;
+  onHome?: () => void;
 } = $props();
+
+/** Plain left-clicks turn to the cover; modified clicks open "/" natively. */
+function home(e: MouseEvent) {
+  if (!onHome || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+  e.preventDefault();
+  onHome();
+}
+
+/* Epigraph die. Face 0 is the page's own quote — every visit opens on it, so
+   the epigraph isn't a message of the day; a roll is the reader's choice. An
+   honest die: a roll can land on the face already showing, and the tumble
+   (keyed on `rolls`) shows it landed anyway. */
+const faces = $derived<EpigraphFace[]>(
+  page.block === "epigraph" && page.quote
+    ? [{ text: page.quote, attribution: page.attribution }, ...(page.faces ?? [])]
+    : [],
+);
+let face = $state(0);
+let rolls = $state(0);
+const shown = $derived(faces[face]);
+
+function roll() {
+  face = Math.floor(Math.random() * faces.length);
+  rolls += 1;
+}
+
+// Pip layouts for a d6, on a 24×24 face. Three is a triangle, not the usual
+// diagonal — and it's where the die rests: face 0 (the inscription) shows
+// three, the rest take 1, 2, 4, 5, 6 in order and wrap beyond that.
+const PIPS: [number, number][][] = [
+  [[12, 12]],
+  [[7, 7], [17, 17]],
+  [[12, 7], [6.8, 16.5], [17.2, 16.5]],
+  [[7, 7], [17, 7], [7, 17], [17, 17]],
+  [[7, 7], [17, 7], [12, 12], [7, 17], [17, 17]],
+  [[7, 7], [7, 12], [7, 17], [17, 7], [17, 12], [17, 17]],
+];
+const OTHER_PIPS = [1, 2, 4, 5, 6];
+const pips = $derived(PIPS[(face === 0 ? 3 : OTHER_PIPS[(face - 1) % OTHER_PIPS.length]) - 1]);
 
 let scrollAreaEl = $state<HTMLElement | null>(null);
 
@@ -56,17 +103,32 @@ $effect(() => {
       <div class="header">&gt; {page.header}</div>
     {/if}
 
-    <!-- Epigraph layout (centered quote, optional attribution). MODE-gated on
-         page.block; the refine guarantees a quote is present here. -->
-    {#if page.block === 'epigraph'}
+    <!-- Epigraph layout (centered quote, optional attribution, the die when
+         there are faces to roll). MODE-gated on page.block; the refine
+         guarantees a quote is present here, so `shown` is defined. -->
+    {#if page.block === 'epigraph' && shown}
       <div class="centered">
         {#if page.prompt}
           <div class="prompt">&gt; {page.prompt}</div>
         {/if}
-        <blockquote>{page.quote}</blockquote>
-        {#if page.attribution}
-          <div class="rule"></div>
-          <p class="attribution">&mdash; {page.attribution}</p>
+        <div aria-live="polite">
+          <blockquote class:verse={shown.text.includes('\n')}>{shown.text}</blockquote>
+          {#if shown.attribution}
+            <div class="rule"></div>
+            <p class="attribution">&mdash; {shown.attribution}</p>
+          {/if}
+        </div>
+        {#if faces.length > 1}
+          <button class="die" type="button" onclick={roll} aria-label="Roll the stone die for another epigraph">
+            {#key rolls}
+              <svg class:tumble={rolls > 0} viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">
+                <rect class="stone" x="1.5" y="1.5" width="21" height="21" rx="5"/>
+                {#each pips as [cx, cy]}
+                  <circle class="pip" {cx} {cy} r="1.9"/>
+                {/each}
+              </svg>
+            {/key}
+          </button>
         {/if}
       </div>
     {/if}
@@ -127,15 +189,58 @@ $effect(() => {
     {/if}
   </div>
 
-  <PageNumber {number}/>
+  {#if headPath !== undefined}
+    <div class="running-head">
+      <a class="home" href="/" onclick={home}><span class="glyph" aria-hidden="true">❦</span>/dyllan.to</a>{headPath ? `/${headPath}` : ''}
+    </div>
+  {/if}
+
+  <PageNumber {number} onclick={onFolio}/>
 </div>
 
 <style>
   .page {
     width: 100%; height: 100%; box-sizing: border-box;
-    padding: 60px 32px 32px; position: relative;
+    /* Bottom padding clears the folio (bottom: 16px, ~30px tall) so the
+       scroll-area's fade ends above it instead of running under it. */
+    padding: 60px 32px 52px; position: relative;
     background: var(--tome-bg-paper);
     display: flex; flex-direction: column;
+  }
+
+  /* ─── Running head (single-page layout) ─── */
+  .running-head {
+    position: absolute;
+    top: 20px; left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100% - 120px); /* clear both corner dogears */
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-family: var(--tome-font-mono);
+    font-size: var(--tome-text-chrome);
+    letter-spacing: 0.04em;
+    color: var(--tome-term-green);
+  }
+
+  .home {
+    color: inherit;
+    text-decoration: none;
+    padding: 2px 4px;
+    margin: -2px -4px;
+    border-radius: 2px;
+    transition: background 0.2s;
+  }
+
+  .home:hover { background: rgba(45, 107, 63, 0.08); }
+  .home:focus-visible {
+    outline: 2px solid rgba(45, 107, 63, 0.7);
+    outline-offset: 2px;
+  }
+
+  .glyph {
+    color: var(--tome-copper);
+    margin-right: 2px;
+    font-size: var(--tome-text-body);
+    vertical-align: -1px;
   }
 
   .scroll-area {
@@ -191,6 +296,49 @@ $effect(() => {
     text-align: center; line-height: 1.8;
     max-width: 80%; margin: 0 auto;
   }
+  /* A poem keeps its lines; at title size seven of them would swamp the page. */
+  blockquote.verse {
+    white-space: pre-line;
+    max-width: 100%; /* a poem's line is a unit — don't wrap it short */
+    font-size: var(--tome-text-body);
+    line-height: 1.7;
+  }
+
+  /* ─── Epigraph die ─── */
+  .die {
+    margin-top: 28px;
+    /* 44px hit target around a 30px die (WCAG 2.5.5). */
+    width: 44px; height: 44px;
+    padding: 0; border: none; background: none;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .die:focus-visible {
+    outline: 2px solid rgba(45, 107, 63, 0.7);
+    outline-offset: 2px;
+  }
+  .die:hover .stone { fill: rgba(120, 104, 84, 0.22); }
+  /* Weathered stone: a dim fill with a full-strength edge and pips —
+     --tome-ink-light clears 3:1 for a UI graphic at full opacity (T5). */
+  .stone {
+    fill: rgba(120, 104, 84, 0.12);
+    stroke: var(--tome-ink-light);
+    stroke-width: 1.2;
+    transition: fill 0.2s;
+  }
+  .pip { fill: var(--tome-ink-light); }
+
+  .tumble { animation: tumble 0.55s cubic-bezier(0.3, 1.4, 0.5, 1); }
+  @keyframes tumble {
+    0%   { transform: rotate(0deg) scale(1); }
+    40%  { transform: rotate(200deg) scale(0.82); }
+    100% { transform: rotate(360deg) scale(1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tumble { animation: none; }
+  }
+
   .rule {
     width: 60px; height: 1px; margin: 20px auto;
     background: linear-gradient(90deg, transparent, var(--tome-copper), transparent);
