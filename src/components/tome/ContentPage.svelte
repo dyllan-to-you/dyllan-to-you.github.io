@@ -11,28 +11,22 @@ let {
   vine,
   registerScrollArea,
   onCardNavigate,
-  onFolio,
+  onContents,
   headPath,
-  onHome,
 }: {
   page: TomePage;
   number: string | null;
   vine: string;
   registerScrollArea?: (el: HTMLElement | null) => void;
   onCardNavigate?: (href: string) => void;
-  onFolio?: () => void;
+  /** Single-page layout: opens the contents sheet, from the folio and the
+   *  running head alike. */
+  onContents?: () => void;
   /** Single-page layout: the running head, `❦/dyllan.to/<headPath>`, marks
-   *  whose book this is on every page (the spread's versos already do). */
+   *  whose book this is on every page (the spread's versos already do). The
+   *  cover is reached by turning back, not from here. */
   headPath?: string;
-  onHome?: () => void;
 } = $props();
-
-/** Plain left-clicks turn to the cover; modified clicks open "/" natively. */
-function home(e: MouseEvent) {
-  if (!onHome || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-  e.preventDefault();
-  onHome();
-}
 
 /* Epigraph die. Face 0 is the page's own quote — every visit opens on it, so
    the epigraph isn't a message of the day; a roll is the reader's choice. An
@@ -190,12 +184,12 @@ $effect(() => {
   </div>
 
   {#if headPath !== undefined}
-    <div class="running-head">
-      <a class="home" href="/" onclick={home}><span class="glyph" aria-hidden="true">❦</span>/dyllan.to</a>{headPath ? `/${headPath}` : ''}
-    </div>
+    <button class="running-head" type="button" onclick={onContents} aria-haspopup="dialog" aria-label="/dyllan.to{headPath ? `/${headPath}` : ''}: contents">
+      <span class="glyph" aria-hidden="true">❦</span>/dyllan.to{headPath ? `/${headPath}` : ''}
+    </button>
   {/if}
 
-  <PageNumber {number} onclick={onFolio}/>
+  <PageNumber {number} onclick={onContents}/>
 </div>
 
 <style>
@@ -219,19 +213,16 @@ $effect(() => {
     font-size: var(--tome-text-chrome);
     letter-spacing: 0.04em;
     color: var(--tome-term-green);
-  }
-
-  .home {
-    color: inherit;
-    text-decoration: none;
-    padding: 2px 4px;
-    margin: -2px -4px;
+    /* A button that reads as the running head it is. */
+    background: none; border: none;
+    padding: 2px 4px; margin: 0;
     border-radius: 2px;
+    cursor: pointer;
     transition: background 0.2s;
   }
 
-  .home:hover { background: rgba(45, 107, 63, 0.08); }
-  .home:focus-visible {
+  .running-head:hover { background: rgba(45, 107, 63, 0.08); }
+  .running-head:focus-visible {
     outline: 2px solid rgba(45, 107, 63, 0.7);
     outline-offset: 2px;
   }

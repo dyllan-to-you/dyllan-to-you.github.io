@@ -6,8 +6,8 @@
 
   Renders in two modes based on viewport orientation:
     Landscape: two-page spread, rotateY around left edge. TOC on verso.
-    Portrait:  single page, rotateY around the left edge. TOC is a leaf of its
-               own (block: contents), reached by tapping the folio.
+    Portrait:  single page, rotateY around the left edge. TOC in a bottom
+               sheet, opened from the folio or the running head.
 
   Mental model: a stack of leaves. `flipped` is how many have been turned.
   The statechart in src/lib/book.ts owns every change of state; inputs map
@@ -27,10 +27,7 @@ import {
 } from "../../lib/geometry";
 import { dragIntent, keyIntent, wheelIntent } from "../../lib/gestures";
 import type { TomePage } from "../../lib/page";
-import {
-  indexForPathIn as routeIndexForPath,
-  pathForIndex as routePathForIndex,
-} from "../../lib/routing";
+import { indexForPath as routeIndexForPath, pathForIndex as routePathForIndex } from "../../lib/routing";
 import ContentPage from "./ContentPage.svelte";
 import CoverPage from "./CoverPage.svelte";
 import Dogear from "./Dogear.svelte";
@@ -39,17 +36,9 @@ import { interaction, layout, timing } from "./tokens.ts";
 
 type Section = NonNullable<TomePage["sections"]>[number];
 
-let { pages: allPages }: { pages: TomePage[] } = $props();
+let { pages }: { pages: TomePage[] } = $props();
 
 let isPortrait = $state(false);
-
-/* The leaves this layout shows. The contents leaf is single-page only: the
-   spread already carries the contents on every verso. Everything indexed by
-   leaf (TOC entries, sections, numbers, routing) derives from this. */
-let pages = $derived(
-  isPortrait ? allPages : allPages.filter((p) => p.block !== "contents"),
-);
-let contentsIndex = $derived(pages.findIndex((p) => p.block === "contents"));
 
 /* ═══════════════════════════════════════════════
      Derived page data
@@ -62,9 +51,19 @@ let contentsIndex = $derived(pages.findIndex((p) => p.block === "contents"));
    tenet: fail visibly, never silently). */
 function toRoman(n: number): string {
   const table: [number, string][] = [
-    [1000, "m"], [900, "cm"], [500, "d"], [400, "cd"],
-    [100, "c"], [90, "xc"], [50, "l"], [40, "xl"],
-    [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"],
+    [1000, "m"],
+    [900, "cm"],
+    [500, "d"],
+    [400, "cd"],
+    [100, "c"],
+    [90, "xc"],
+    [50, "l"],
+    [40, "xl"],
+    [10, "x"],
+    [9, "ix"],
+    [5, "v"],
+    [4, "iv"],
+    [1, "i"],
   ];
   let out = "";
   let rem = n;
@@ -136,9 +135,7 @@ let contentRefs: Map<number, HTMLElement> = new Map();
 
 let pageNumbers = $derived.by(() => {
   let idx = 0;
-  // The contents leaf is front matter: unnumbered, so a page keeps its folio
-  // in both layouts.
-  return pages.map((p) => (p.pageLayout !== "cover" && p.block !== "contents" ? toRoman(++idx) : null));
+  return pages.map((p) => (p.pageLayout !== "cover" ? toRoman(++idx) : null));
 });
 
 let vineSide = $derived(
@@ -166,9 +163,11 @@ let DEPTH_UI = $derived((total + 2) * DEPTH);
 let book = $state.raw<BookState>(initialBook);
 let flipped = $derived(book.flipped);
 let animation = $derived(book.turning);
-// The leaf the reader turned to the contents from: the TOC marks it as
-// "you are here" and offers its sections.
-let cameFrom = $state(1);
+// The contents sheet (single-page layout): a modal <dialog>, opened from the
+// folio or the running head. UI state, not book state — it never moves a
+// leaf, and any turn closes it (onTurn).
+let contentsSheet = $state<HTMLDialogElement | null>(null);
+let sheetOpen = $state(false);
 // Focus timeout — distinct from the turn-settle timer ($effect below). Tracked so
 // an interleaving nav can cancel a focus() aimed at a now-superseded target.
 let focusTimer: ReturnType<typeof setTimeout> | undefined;
@@ -232,9 +231,9 @@ function isActiveLeaf(i: number): boolean {
   return false;
 }
 
-/* Track orientation flips: the set of leaves changes with the layout, so
-   land on whatever leaf the URL names in the new one. previousPortrait stays
-   non-reactive (we only want to snapshot the last value the effect saw). */
+/* Track orientation flips: drop any turn in flight and land on the leaf the
+   URL names; the sheet is single-page only, so it closes. previousPortrait
+   stays non-reactive (we only want to snapshot the last value the effect saw). */
 let previousPortrait: boolean | undefined;
 
 $effect(() => {
@@ -247,12 +246,8 @@ $effect(() => {
   previousPortrait = current;
   // untrack: dispatch reads `book`; this effect must follow orientation only.
   untrack(() => {
-    const at = Math.max(0, indexForPath(window.location.pathname));
-    dispatch({ type: "RELAYOUT", at });
-    // A page this layout hides (/contents in a spread) resolved to a
-    // neighbour; keep the URL honest about where the book now is.
-    const path = pathForIndex(at);
-    if (window.location.pathname !== path) history.replaceState(null, "", path);
+    closeContents();
+    dispatch({ type: "RELAYOUT", at: Math.max(0, indexForPath(window.location.pathname)) });
   });
 });
 
@@ -261,16 +256,14 @@ $effect(() => {
   ═══════════════════════════════════════════════ */
 
 let slugs = $derived(pages.map((p) => p.slug ?? ""));
-let allSlugs = $derived(allPages.map((p) => p.slug ?? ""));
 
 // Thin component-side wrappers over the PURE routing fns (src/lib/routing.ts).
 // They close over the reactive `slugs`/`total` so every call sees current
 // state; the pure fns themselves take that state as explicit args (testable
 // in isolation). `indexForPath` still returns -1 for an unknown path so
-// callers can fail visibly; a page this layout hides resolves to the nearest
-// visible page before it; the virtual "back" slug lives in the module.
+// callers can fail visibly; the virtual "back" slug lives in the module.
 function indexForPath(pathname: string): number {
-  return routeIndexForPath(pathname, slugs, allSlugs, total);
+  return routeIndexForPath(pathname, slugs, total);
 }
 
 function pathForIndex(i: number): string {
@@ -287,13 +280,7 @@ onMount(() => {
   // as an unwanted green ring on first paint.
   // unknown direct-nav URL: deliberate cover fallback (clamp -1 → 0) so a bad
   // typed/shared URL still lands somewhere sane rather than rejecting the nav.
-  const resolved = indexForPath(window.location.pathname);
-  const initialIdx = Math.max(0, resolved);
-  // A known page this layout hides (/contents in a spread) resolved to a
-  // neighbour: say so in the URL. Unknown paths keep theirs (fail visibly).
-  if (resolved >= 0 && pathForIndex(resolved) !== window.location.pathname) {
-    history.replaceState(null, "", pathForIndex(resolved));
-  }
+  const initialIdx = Math.max(0, indexForPath(window.location.pathname));
   if (initialIdx !== flipped) {
     goTo(initialIdx, { source: "mount" });
   }
@@ -330,7 +317,6 @@ function dispatch(event: BookEvent, { source = "user" }: { source?: NavSource } 
   const prev = book;
   const next = step(prev, event, total, timing.flipMs);
   if (next === prev) return;
-  if (next.flipped === contentsIndex && prev.flipped !== contentsIndex) cameFrom = prev.flipped;
   book = next;
   if (next.turning && next.turning !== prev.turning) onTurn(next.flipped, source);
 }
@@ -344,6 +330,7 @@ function onTurn(target: number, source: NavSource) {
   // Clear any pending focus from a prior nav first — if a second nav
   // interleaves, the earlier setTimeout(0) must not focus a superseded target.
   clearTimeout(focusTimer);
+  closeContents();
   const focusContent = source === "user";
 
   // Sync URL — only user-intent navigation pushes history. mount/popstate
@@ -438,11 +425,48 @@ function scrollToSection(pageIndex: number, sectionId: string) {
   }
 }
 
-/** From the contents leaf, a section lives on another leaf: turn there, then
-    scroll once it faces the reader (inert leaves refuse focus). */
-function scrollFromContents(pageIndex: number, sectionId: string) {
-  goTo(pageIndex);
-  setTimeout(() => scrollToSection(pageIndex, sectionId), timing.flipMs + 60);
+/* ─── Contents sheet ───
+   showModal() gives the sheet the top layer, a focus trap, an inert page
+   behind it, and Esc. Closing hands focus back to whatever opened it — so a
+   pick closes first, then moves focus on (the turn's focus timer, or the
+   section heading). */
+function openContents() {
+  if (!contentsSheet || sheetOpen) return;
+  contentsSheet.showModal();
+  sheetOpen = true;
+}
+
+function closeContents() {
+  if (!contentsSheet?.open) return;
+  contentsSheet.close();
+}
+
+function navigateFromContents(index: number) {
+  closeContents();
+  goTo(index);
+}
+
+/** Sections are offered only for the page already showing: no turn needed. */
+function sectionFromContents(pageIndex: number, sectionId: string) {
+  closeContents();
+  scrollToSection(pageIndex, sectionId);
+}
+
+/** A tap on the backdrop (the dialog itself, outside the sheet body) closes. */
+function handleSheetClick(event: MouseEvent) {
+  if (event.target === contentsSheet) closeContents();
+}
+
+/* Swipe the handle down to close: a drag of 48px+, mostly downward. */
+let sheetDrag: { id: number; y: number } | null = null;
+function handleSheetHandleDown(event: PointerEvent) {
+  sheetDrag = { id: event.pointerId, y: event.clientY };
+  // Keep the pointer: a swipe ends well below the handle, over the list.
+  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+}
+function handleSheetHandleUp(event: PointerEvent) {
+  if (sheetDrag?.id === event.pointerId && event.clientY - sheetDrag.y > 48) closeContents();
+  sheetDrag = null;
 }
 
 function registerContentRef(pageIndex: number, el: HTMLElement | null) {
@@ -511,6 +535,8 @@ function handlePointerCancel() {
 }
 
 function handleKeydown(event: KeyboardEvent) {
+  // The sheet is modal: its keys are its own (Esc closes it natively).
+  if (sheetOpen) return;
   const activeEl = document.activeElement as HTMLElement | null;
   const tag = activeEl?.tagName;
   const intent = keyIntent(event.key, {
@@ -626,11 +652,7 @@ onDestroy(() => {
             {#if page.pageLayout === 'cover'}
               <CoverPage variant={page.variant}/>
             {:else}
-              {#if page.block === 'contents'}
-                <TocPage {tocEntries} {pageSections} activePage={cameFrom} onNavigate={goTo} onScrollToSection={scrollFromContents}/>
-              {:else}
-                <ContentPage {page} number={pageNumbers[i]} vine={vineSide[i]} registerScrollArea={(el) => registerContentRef(i, el)} onCardNavigate={handleCardNavigate} onFolio={isPortrait && contentsIndex >= 0 ? () => goTo(contentsIndex) : undefined} headPath={isPortrait ? (page.slug ?? '') : undefined} onHome={() => goTo(0)}/>
-              {/if}
+              <ContentPage {page} number={pageNumbers[i]} vine={vineSide[i]} registerScrollArea={(el) => registerContentRef(i, el)} onCardNavigate={handleCardNavigate} onContents={isPortrait ? openContents : undefined} headPath={isPortrait ? (page.slug ?? '') : undefined}/>
               <button class="edge-click edge-back" type="button" onclick={goBack} disabled={busy} tabindex="-1" aria-hidden="true"></button>
               <button class="edge-click edge-fwd" type="button" onclick={goForward} disabled={busy} tabindex="-1" aria-hidden="true"></button>
               <Dogear direction="forward" onclick={goForward} disabled={busy}/>
@@ -689,6 +711,30 @@ onDestroy(() => {
     {/if}
   </div>
 
+  <!-- Single-page layout: the contents, as a bottom sheet over the page.
+       (The spread shows them on every verso instead.) -->
+  {#if isPortrait}
+    <dialog
+      class="contents-sheet"
+      bind:this={contentsSheet}
+      aria-label="Contents"
+      onclick={handleSheetClick}
+      onclose={() => (sheetOpen = false)}
+    >
+      <div class="sheet-body">
+        <button
+          class="sheet-handle"
+          type="button"
+          aria-label="Close contents"
+          onclick={closeContents}
+          onpointerdown={handleSheetHandleDown}
+          onpointerup={handleSheetHandleUp}
+        ><span aria-hidden="true"></span></button>
+        <TocPage {tocEntries} {pageSections} activePage={flipped} compact onNavigate={navigateFromContents} onScrollToSection={sectionFromContents}/>
+      </div>
+    </dialog>
+  {/if}
+
   <div class="ambient-glow" aria-hidden="true"></div>
 </main>
 
@@ -712,6 +758,53 @@ onDestroy(() => {
 
   .tome-root.portrait {
     padding: 4px;
+  }
+
+  /* ─── Contents sheet (single-page layout) ─── */
+  .contents-sheet {
+    /* Anchor to the bottom edge: the folio that opens it lives there. */
+    position: fixed;
+    inset: auto 0 0 0;
+    width: 100%; max-width: 640px;
+    max-height: 72vh;
+    margin: 0 auto;
+    padding: 0;
+    border: none;
+    border-radius: 14px 14px 0 0;
+    background: var(--tome-bg-paper);
+    box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+    user-select: text;
+  }
+  .contents-sheet[open] { display: flex; animation: sheet-rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .contents-sheet::backdrop { background: rgba(5, 5, 12, 0.55); }
+
+  .sheet-body {
+    flex: 1; min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* The grab handle: a 44px-tall hit target around a small bar. */
+  .sheet-handle {
+    position: sticky; top: 0; z-index: 1;
+    display: grid; place-items: center;
+    width: 100%; height: 44px;
+    padding: 0; border: none;
+    background: inherit;
+    cursor: grab;
+    touch-action: none;
+  }
+  .sheet-handle span {
+    width: 40px; height: 4px; border-radius: 2px;
+    background: var(--tome-ink-light);
+  }
+  .sheet-handle:focus-visible { outline: 2px solid rgba(45, 107, 63, 0.7); outline-offset: -4px; }
+
+  @keyframes sheet-rise {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
   }
 
   /* Vertical pans scroll the page (browser); horizontal drags turn it (us). */

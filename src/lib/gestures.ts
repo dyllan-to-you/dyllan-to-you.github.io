@@ -20,8 +20,8 @@
  *   edge strip / dogear click      NEXT · PREV (wired in the template;
  *                                  edge strips only for fine pointers)
  *   cover click                    OPEN (wired in the template)
- *   folio click (single page)      GOTO the contents leaf (wired in the
- *                                  template)
+ *   folio / running-head click     opens the contents sheet (single page;
+ *                                  UI state in the template, not a BookEvent)
  *
  * Layout (spread vs single page) follows the window's shape; affordances
  * follow what the device can do. Nothing here reads the orientation.

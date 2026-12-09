@@ -1,13 +1,13 @@
 <script lang="ts">
-/** `onclick` makes the folio a control (single-page layout: it turns back to
- *  the contents leaf); without it the folio is plain text. */
+/** `onclick` makes the folio a control (single-page layout: it opens the
+ *  contents sheet); without it the folio is plain text. */
 let { number, onclick }: { number: string | null; onclick?: () => void } = $props();
 </script>
 
 {#if onclick}
-  <!-- The fleurons are the contents page's own mark (copper ❦), so the folio
+  <!-- The fleurons are the contents' own mark (copper ❦), so the folio
        points at where it leads. -->
-  <button class="page-number folio-link" type="button" {onclick} aria-label="Contents (page {number})">
+  <button class="page-number folio-link" type="button" {onclick} aria-haspopup="dialog" aria-label="Contents (page {number})">
     <span class="fleuron" aria-hidden="true">❦</span> {number} <span class="fleuron" aria-hidden="true">❦</span>
   </button>
 {:else}
