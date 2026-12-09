@@ -163,7 +163,13 @@ export type TomePage = Page & {
   // writing is injected (`parent: "writings"`). Absent on top-level pages.
   // Replaces the old `slug.startsWith("writings/")` prefix-sniffing in Tome.
   parent?: string;
+  // Epigraph die: the faces a roll can land on, beyond the page's own quote
+  // (always face 0, the first-load face). Composed in BookLayout from
+  // writings with `epigraph: true`. Absent → no die.
+  faces?: EpigraphFace[];
 };
+
+export type EpigraphFace = { text: string; attribution?: string };
 
 /** Extract h2 ids from rendered page body HTML for TOC-section nesting. */
 export function extractSections(html: string): { id: string; text: string }[] {

@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { TomePage } from "../../lib/page";
+import type { EpigraphFace, TomePage } from "../../lib/page";
 import ChapterHeader from "./ChapterHeader.svelte";
 import CircuitVine from "./CircuitVine.svelte";
 import PageNumber from "./PageNumber.svelte";
@@ -33,6 +33,38 @@ function home(e: MouseEvent) {
   e.preventDefault();
   onHome();
 }
+
+/* Epigraph die. Face 0 is the page's own quote — every visit opens on it, so
+   the epigraph isn't a message of the day; a roll is the reader's choice. An
+   honest die: a roll can land on the face already showing, and the tumble
+   (keyed on `rolls`) shows it landed anyway. */
+const faces = $derived<EpigraphFace[]>(
+  page.block === "epigraph" && page.quote
+    ? [{ text: page.quote, attribution: page.attribution }, ...(page.faces ?? [])]
+    : [],
+);
+let face = $state(0);
+let rolls = $state(0);
+const shown = $derived(faces[face]);
+
+function roll() {
+  face = Math.floor(Math.random() * faces.length);
+  rolls += 1;
+}
+
+// Pip layouts for a d6, on a 24×24 face. Three is a triangle, not the usual
+// diagonal — and it's where the die rests: face 0 (the inscription) shows
+// three, the rest take 1, 2, 4, 5, 6 in order and wrap beyond that.
+const PIPS: [number, number][][] = [
+  [[12, 12]],
+  [[7, 7], [17, 17]],
+  [[12, 7], [6.8, 16.5], [17.2, 16.5]],
+  [[7, 7], [17, 7], [7, 17], [17, 17]],
+  [[7, 7], [17, 7], [12, 12], [7, 17], [17, 17]],
+  [[7, 7], [7, 12], [7, 17], [17, 7], [17, 12], [17, 17]],
+];
+const OTHER_PIPS = [1, 2, 4, 5, 6];
+const pips = $derived(PIPS[(face === 0 ? 3 : OTHER_PIPS[(face - 1) % OTHER_PIPS.length]) - 1]);
 
 let scrollAreaEl = $state<HTMLElement | null>(null);
 
@@ -71,17 +103,32 @@ $effect(() => {
       <div class="header">&gt; {page.header}</div>
     {/if}
 
-    <!-- Epigraph layout (centered quote, optional attribution). MODE-gated on
-         page.block; the refine guarantees a quote is present here. -->
-    {#if page.block === 'epigraph'}
+    <!-- Epigraph layout (centered quote, optional attribution, the die when
+         there are faces to roll). MODE-gated on page.block; the refine
+         guarantees a quote is present here, so `shown` is defined. -->
+    {#if page.block === 'epigraph' && shown}
       <div class="centered">
         {#if page.prompt}
           <div class="prompt">&gt; {page.prompt}</div>
         {/if}
-        <blockquote>{page.quote}</blockquote>
-        {#if page.attribution}
-          <div class="rule"></div>
-          <p class="attribution">&mdash; {page.attribution}</p>
+        <div aria-live="polite">
+          <blockquote class:verse={shown.text.includes('\n')}>{shown.text}</blockquote>
+          {#if shown.attribution}
+            <div class="rule"></div>
+            <p class="attribution">&mdash; {shown.attribution}</p>
+          {/if}
+        </div>
+        {#if faces.length > 1}
+          <button class="die" type="button" onclick={roll} aria-label="Roll the stone die for another epigraph">
+            {#key rolls}
+              <svg class:tumble={rolls > 0} viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">
+                <rect class="stone" x="1.5" y="1.5" width="21" height="21" rx="5"/>
+                {#each pips as [cx, cy]}
+                  <circle class="pip" {cx} {cy} r="1.9"/>
+                {/each}
+              </svg>
+            {/key}
+          </button>
         {/if}
       </div>
     {/if}
@@ -249,6 +296,49 @@ $effect(() => {
     text-align: center; line-height: 1.8;
     max-width: 80%; margin: 0 auto;
   }
+  /* A poem keeps its lines; at title size seven of them would swamp the page. */
+  blockquote.verse {
+    white-space: pre-line;
+    max-width: 100%; /* a poem's line is a unit — don't wrap it short */
+    font-size: var(--tome-text-body);
+    line-height: 1.7;
+  }
+
+  /* ─── Epigraph die ─── */
+  .die {
+    margin-top: 28px;
+    /* 44px hit target around a 30px die (WCAG 2.5.5). */
+    width: 44px; height: 44px;
+    padding: 0; border: none; background: none;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .die:focus-visible {
+    outline: 2px solid rgba(45, 107, 63, 0.7);
+    outline-offset: 2px;
+  }
+  .die:hover .stone { fill: rgba(120, 104, 84, 0.22); }
+  /* Weathered stone: a dim fill with a full-strength edge and pips —
+     --tome-ink-light clears 3:1 for a UI graphic at full opacity (T5). */
+  .stone {
+    fill: rgba(120, 104, 84, 0.12);
+    stroke: var(--tome-ink-light);
+    stroke-width: 1.2;
+    transition: fill 0.2s;
+  }
+  .pip { fill: var(--tome-ink-light); }
+
+  .tumble { animation: tumble 0.55s cubic-bezier(0.3, 1.4, 0.5, 1); }
+  @keyframes tumble {
+    0%   { transform: rotate(0deg) scale(1); }
+    40%  { transform: rotate(200deg) scale(0.82); }
+    100% { transform: rotate(360deg) scale(1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tumble { animation: none; }
+  }
+
   .rule {
     width: 60px; height: 1px; margin: 20px auto;
     background: linear-gradient(90deg, transparent, var(--tome-copper), transparent);
