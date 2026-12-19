@@ -1,0 +1,34 @@
+---
+/**
+ * /lab/page-turn — an experiment, not a page of the book. Unlisted (no link
+ * from the Tome) and noindex. It tries the page turn that follows the hand
+ * (sumome compass/ideas.md § "dyllan.to — a page turn that follows the hand")
+ * away from the live Tome; what survives folds back into Tome.svelte.
+ *
+ * A deliberate exception to T11 (no per-page shells): T11 governs the book's
+ * routes, which project from content. This page is not in the book — no leaf,
+ * no TOC entry — so there is nothing for [...slug].astro to project. Delete
+ * this file (and src/components/lab/) when the experiment ends.
+ */
+import PageTurnLab from "../../components/lab/PageTurnLab.svelte";
+import "../../styles/guide.css";
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Lab · Page turn — dyllan.to</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <PageTurnLab client:load />
+  </body>
+</html>
+
+<style is:global>
+  html, body { margin: 0; height: 100%; background: #0a0a15; overscroll-behavior: none; }
+</style>
