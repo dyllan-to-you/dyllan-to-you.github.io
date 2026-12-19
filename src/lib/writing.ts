@@ -65,21 +65,51 @@ export const PromptSchema = z.object({
   source: z.string().optional(),
 });
 
-export const WritingSchema = z.object({
-  // NOTE: the decorative `id: writing:<slug>` field in the YAML is intentionally
-  // NOT in this schema. Routing keys off `entry.id` (the filename, e.g.
-  // `ur-manifesto`), never `data.id`; z.object strips the YAML `id` line so no
-  // path can ever be built from the colon-bearing decorative id (R18 / D-ID).
-  title: z.string(),
-  description: z.string().optional(),
-  date: z.coerce.date(),
-  draft: z.boolean().default(false),
-  tags: z.array(z.string()).default([]),
-  voices: z.record(z.string(), VoiceSchema),
-  body: z.array(BlockSchema),
-  spans: z.record(z.string(), SpanSchema),
-  prompts: z.record(z.string(), PromptSchema).default({}),
-});
+// "Writing" is the umbrella for every authored work. Three axes, kept apart:
+//   form      — what it is: essay | poem | line | paper
+//   voice     — who wrote it: span attribution (voices/body/spans) for
+//               co-authored prose, or plain `text` for a single voice; a line
+//               that isn't Justice's own carries `attribution`
+//   placement — where it shows: every form but `line` is a chapter of the book
+//               (`isChapter`); `epigraph: true` puts it on the epigraph die
+export const WritingSchema = z
+  .object({
+    // NOTE: the decorative `id: writing:<slug>` field in the YAML is intentionally
+    // NOT in this schema. Routing keys off `entry.id` (the filename, e.g.
+    // `ur-manifesto`), never `data.id`; z.object strips the YAML `id` line so no
+    // path can ever be built from the colon-bearing decorative id (R18 / D-ID).
+    title: z.string(),
+    description: z.string().optional(),
+    date: z.coerce.date(),
+    draft: z.boolean().default(false),
+    tags: z.array(z.string()).default([]),
+    form: z.enum(["essay", "poem", "line", "paper"]).default("essay"),
+    attribution: z.string().optional(),
+    epigraph: z.boolean().default(false),
+    // Single-voice works: the words verbatim, line breaks kept. Blank lines
+    // split stanzas. Mutually exclusive with body/spans (refine below).
+    text: z.string().optional(),
+    voices: z.record(z.string(), VoiceSchema).default({}),
+    body: z.array(BlockSchema).default([]),
+    spans: z.record(z.string(), SpanSchema).default({}),
+    prompts: z.record(z.string(), PromptSchema).default({}),
+  })
+  .superRefine((w, ctx) => {
+    const hasText = w.text !== undefined && w.text.trim() !== "";
+    const hasBody = w.body.length > 0;
+    if (hasText === hasBody) {
+      ctx.addIssue({
+        code: "custom",
+        message: "a writing carries exactly one of `text` (single voice) or `body` (span-attributed)",
+        path: hasText ? ["body"] : ["text"],
+      });
+    }
+  });
+
+/** Every form but a bare line is a chapter: routed, injected, listed. */
+export function isChapter(data: { form: Writing["form"] }): boolean {
+  return data.form !== "line";
+}
 
 export type Writing = z.infer<typeof WritingSchema>;
 export type Voice = z.infer<typeof VoiceSchema>;
@@ -95,7 +125,17 @@ const SPAN_PLACEHOLDER = /\{s:([a-zA-Z0-9_-]+)\}/g;
 
 /** Render the writing body to a single HTML string. */
 export function renderBody(writing: Writing): string {
+  if (writing.text !== undefined) return renderText(writing.text);
   return writing.body.map((block) => renderBlock(block, writing)).join("\n");
+}
+
+/** Plain text → stanzas: blank lines split paragraphs, newlines become <br />. */
+export function renderText(text: string): string {
+  return text
+    .trim()
+    .split(/\n\s*\n/)
+    .map((stanza) => `<p class="verse">${stanza.split("\n").map(escapeHtml).join("<br />")}</p>`)
+    .join("\n");
 }
 
 /** Estimate reading time in minutes. 234 wpm sits just below Brysbaert (2019)'s

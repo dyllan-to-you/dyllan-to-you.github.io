@@ -25,6 +25,7 @@
 import { getCollection } from "astro:content";
 import BookLayout from "../layouts/BookLayout.astro";
 import { isPublished } from "../lib/content";
+import { isChapter } from "../lib/writing";
 
 export async function getStaticPaths() {
   // Defined inside getStaticPaths: Astro runs this function in an isolated
@@ -33,7 +34,14 @@ export async function getStaticPaths() {
   const SITE_DESCRIPTION = "Personal site of Dyllan Justice Tô-Yu — solo founder of Playfaire PBC.";
 
   const pages = await getCollection("pages", ({ data }) => isPublished(data));
-  const writings = await getCollection("writings", ({ data }) => isPublished(data));
+  // Same set BookLayout injects: published chapters (not bare lines), and only
+  // while the Writings index is published — BookLayout injects after it, so
+  // without it a chapter would have a route but no leaf. (A writing can still
+  // be live on the epigraph die without being a chapter yet.)
+  const writingsIndexLive = pages.some((p) => p.data.slug === "writings");
+  const writings = writingsIndexLive
+    ? await getCollection("writings", ({ data }) => isPublished(data) && isChapter(data))
+    : [];
 
   const paths: {
     params: { slug: string | undefined };

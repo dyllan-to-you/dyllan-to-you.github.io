@@ -23,6 +23,7 @@ let {
   onNavigate,
   onFlipBack,
   onScrollToSection,
+  compact = false,
 }: {
   tocEntries: TocEntry[];
   pageSections?: Map<number, Section[]>;
@@ -30,6 +31,9 @@ let {
   onNavigate: (index: number) => void;
   onFlipBack?: () => void;
   onScrollToSection?: (pageIndex: number, sectionId: string) => void;
+  /** In the contents sheet: no page-top margin, natural height (the sheet
+   *  scrolls), no paper of its own (the sheet is the paper). */
+  compact?: boolean;
 } = $props();
 
 /** Build the URL for a given entry. Cover front (no slug) lives at "/". */
@@ -47,7 +51,7 @@ function handleNav(e: MouseEvent, idx: number) {
 }
 </script>
 
-<div class="page" onclick={(e) => { if (e.target.closest('button')) return; onFlipBack?.(); }} role="presentation">
+<div class="page" class:compact onclick={(e) => { if (e.target.closest('button')) return; onFlipBack?.(); }} role="presentation">
   <!-- Wrapper is <div> rather than <nav> because every leaf renders its own
        TOC verso; multiple nav landmarks with the same accessible name fail
        axe's landmark-unique rule. The TOC entries are still semantic
@@ -138,6 +142,13 @@ function handleNav(e: MouseEvent, idx: number) {
     position: relative;
     overflow: hidden;
     background: var(--tome-bg-paper);
+  }
+
+  .page.compact {
+    height: auto;
+    padding: 0 24px 24px;
+    overflow: visible;
+    background: none;
   }
 
   .scanlines {

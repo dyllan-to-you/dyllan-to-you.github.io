@@ -84,12 +84,12 @@ export const PageSchema = z
     const has = (v: unknown) => v !== undefined && !(Array.isArray(v) && v.length === 0);
     if (page.block === "epigraph") {
       if (!has(page.quote)) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "block:epigraph requires a `quote`", path: ["quote"] });
+        ctx.addIssue({ code: "custom", message: "block:epigraph requires a `quote`", path: ["quote"] });
       }
       for (const f of ["body", "cards", "lines", "chapter"] as const) {
         if (has(page[f])) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             message: `block:epigraph must not carry \`${f}\` (it renders only the centered quote)`,
             path: [f],
           });
@@ -97,12 +97,12 @@ export const PageSchema = z
       }
     } else if (page.block === "colophon") {
       if (!has(page.lines)) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "block:colophon requires `lines`", path: ["lines"] });
+        ctx.addIssue({ code: "custom", message: "block:colophon requires `lines`", path: ["lines"] });
       }
       for (const f of ["body", "cards", "quote"] as const) {
         if (has(page[f])) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             message: `block:colophon must not carry \`${f}\` (it renders only the colophon lines)`,
             path: [f],
           });
@@ -112,14 +112,14 @@ export const PageSchema = z
       // flow
       if (has(page.quote)) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: "block:flow must not carry `quote` (set block:epigraph)",
           path: ["quote"],
         });
       }
       if (has(page.lines)) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: "block:flow must not carry `lines` (set block:colophon)",
           path: ["lines"],
         });
@@ -150,7 +150,13 @@ export type TomePage = Page & {
   // writing is injected (`parent: "writings"`). Absent on top-level pages.
   // Replaces the old `slug.startsWith("writings/")` prefix-sniffing in Tome.
   parent?: string;
+  // Epigraph die: the faces a roll can land on, beyond the page's own quote
+  // (always face 0, the first-load face). Composed in BookLayout from
+  // writings with `epigraph: true`. Absent → no die.
+  faces?: EpigraphFace[];
 };
+
+export type EpigraphFace = { text: string; attribution?: string };
 
 /** Extract h2 ids from rendered page body HTML for TOC-section nesting. */
 export function extractSections(html: string): { id: string; text: string }[] {

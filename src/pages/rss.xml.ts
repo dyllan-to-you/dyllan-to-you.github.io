@@ -15,9 +15,16 @@ import { getCollection } from "astro:content";
 import rss from "@astrojs/rss";
 import type { APIContext } from "astro";
 import { isPublished } from "../lib/content";
+import { isChapter } from "../lib/writing";
 
 export async function GET(context: APIContext) {
-  const writings = await getCollection("writings", ({ data }) => isPublished(data));
+  // Exactly the chapters [...slug].astro routes: published, not a bare line,
+  // and only while the Writings index is published.
+  const pages = await getCollection("pages", ({ data }) => isPublished(data));
+  const writingsIndexLive = pages.some((p) => p.data.slug === "writings");
+  const writings = writingsIndexLive
+    ? await getCollection("writings", ({ data }) => isPublished(data) && isChapter(data))
+    : [];
 
   return rss({
     title: "dyllan.to — Writings",

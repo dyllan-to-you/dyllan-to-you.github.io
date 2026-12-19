@@ -1,0 +1,17 @@
+id: writing:we-rise
+title: "We Rise"
+description: "Tide, star, starship, we — the lifted become the lifters."
+date: 2026-10-30
+form: poem
+epigraph: true
+tags: [poem]
+
+# Justice's words, verbatim — don't polish.
+text: |
+  A rising tide lifts all ships.
+  A rising star lifts all tides
+  Starships surf Space, Time, and Gravity
+  Curling through Wave and Sky
+  Through the North Star
+  A Guiding Light
+  We Rise
