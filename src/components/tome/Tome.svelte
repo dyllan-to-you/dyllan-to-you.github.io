@@ -437,8 +437,10 @@ function openContents() {
 }
 
 function closeContents() {
-  if (!contentsSheet?.open) return;
-  contentsSheet.close();
+  // Set here too, not only on `close`: rotating to the spread unmounts the
+  // sheet before this runs, and an unmounted dialog never fires `close`.
+  sheetOpen = false;
+  if (contentsSheet?.open) contentsSheet.close();
 }
 
 function navigateFromContents(index: number) {

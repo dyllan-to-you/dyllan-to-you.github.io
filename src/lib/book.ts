@@ -18,9 +18,9 @@
  *   Every move between leaves passes through `turning`; while turning, the
  *   book ignores further turns (a hand mid-turn can't start another).
  *
- *   The contents are a page, not an overlay: GOTO it like any other. RELAYOUT
- *   (the layout changed, and with it the set of leaves) lands on a given leaf
- *   at rest, dropping any turn in flight.
+ *   The contents aren't book state: the spread shows them on every verso, the
+ *   single page in a sheet Tome.svelte owns. RELAYOUT (the layout changed)
+ *   lands on a given leaf at rest, dropping any turn in flight.
  *
  * Pure: no Svelte, no DOM. `flipMs` is passed in so the stagger can derive
  * from the turn duration without importing the component's tokens.
